@@ -2,7 +2,11 @@ package ly.anoma.hex
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -15,7 +19,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -30,16 +38,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ly.anoma.hex.keyboard.KeyboardTheme
+import ly.anoma.hex.keyboard.ThemeImage
+import ly.anoma.hex.keyboard.ThemeOpacity
+import ly.anoma.hex.keyboard.ThemeSettings
 import ly.anoma.hex.speech.*
 import ly.anoma.hex.typing.TypingPreferences
 
 private enum class Page(val title: String) {
     Home("Hex"), Dictation("Dictation"), Keyboard("Keyboard"), Privacy("Privacy"), Experiments("Experiments"),
-    Language("Dictation language"), Layout("Keyboard layout"), Styles("Style"),
+    Language("Dictation language"), Layout("Keyboard layout"), Styles("Style"), Theme("Theme"),
     Policy("Privacy policy"), Licences("Open-source licences");
     val parent get() = when (this) {
         Language, Styles -> Dictation
-        Layout -> Keyboard
+        Layout, Theme -> Keyboard
         Policy, Licences -> Privacy
         else -> Home
     }
@@ -80,6 +95,19 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val spatial = remember(revision) { typing.spatial }
     val popups = remember(revision) { typing.popups }
     val haptics = remember(revision) { typing.haptics }
+    val themeChoice = remember(revision) { typing.theme.theme }
+    val themeOpacity = remember(revision) { typing.theme.opacity }
+    val themeImage = remember(revision) { typing.theme.image }
+    var pictureFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // The system's photo picker: it needs no permission, and hands over only the picture that was chosen.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) { ThemeImage.import(context, uri, typing.theme) }
+            pictureFailed = !saved
+            if (saved) typing.theme.theme = KeyboardTheme.Transparent
+        }
+    }
     fun open(next: Page) { if (phase != SpeechPhase.Idle) cancel(); page = next }
     BackHandler(page != Page.Home) { open(page.parent) }
 
@@ -187,6 +215,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         Card {
                             Entry("Keyboard layout", if (selectedLayout == null) "Follows dictation · " + automatic.label else null,
                                 selectedLayout?.label ?: "Automatic", { open(Page.Layout) })
+                            Rule(); Entry("Theme", null, themeChoice.title, { open(Page.Theme) })
                             Rule(); Toggle(stringResource(R.string.settings_auto_capitalisation), stringResource(R.string.settings_auto_capitalisation_detail),
                                 autoCapitalize) { typing.autoCapitalize = it }
                             Rule(); Toggle("Autocorrect", "Fix typos when you press space", autocorrect) { typing.autocorrect = it }
@@ -217,6 +246,41 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     Page.Experiments -> Card {
                         Toggle("Spatial autocorrect", if (autocorrect) "Use where taps land to fix typos" else "Turn on Autocorrect in Keyboard",
                             spatial, enabled = autocorrect) { typing.spatial = it }
+                    }
+                    Page.Theme -> {
+                        ThemePreview(typing.theme, revision)
+                        Card {
+                            KeyboardTheme.entries.forEachIndexed { i, choice ->
+                                if (i != 0) Rule()
+                                Entry(choice.title, if (choice == KeyboardTheme.Classic) "Keys in boxes, light or dark with the system" else null,
+                                    if (choice == themeChoice) "✓" else "", { typing.theme.theme = choice })
+                            }
+                        }
+                        if (themeChoice == KeyboardTheme.Transparent) {
+                            Card {
+                                Entry("Background image", if (themeImage != null) "Kept in this app only" else "None yet: a neutral background",
+                                    "Choose", { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                                if (themeImage != null) {
+                                    Rule(); Entry("Remove image", value = "", action = { ThemeImage.remove(context, typing.theme); pictureFailed = false })
+                                }
+                            }
+                            if (pictureFailed) Label("That picture could not be read. Try another.", muted = true, size = 14)
+                            Card {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Column { Label("Layer opacity", weight = FontWeight.Medium); Label("How much dark layer covers the picture", size = 13, muted = true) }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ThemeOpacity.LEVELS.forEach { level ->
+                                            val on = level == themeOpacity
+                                            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
+                                                .background(colorResource(if (on) R.color.ink else R.color.modifier))
+                                                .clickable(role = Role.RadioButton) { typing.theme.opacity = level },
+                                                contentAlignment = Alignment.Center) { Label("$level %", size = 14, inverted = on) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (themeChoice != KeyboardTheme.Classic) Label("These themes light the key you touch instead of showing a pop-up.", muted = true, size = 13, lines = 3)
                     }
                     Page.Styles -> Card {
                         Style.entries.forEachIndexed { i, it ->
@@ -252,6 +316,33 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     BasicText(text, mod, style = TextStyle(fontFamily = inter, fontWeight = weight, fontSize = size.sp,
         lineHeight = (size + 5).sp, color = colorResource(if (inverted) R.color.page else if (muted) R.color.quiet else R.color.ink)),
         maxLines = lines, overflow = TextOverflow.Ellipsis)
+}
+/** The chosen theme in miniature: its background (and picture), a few keys, and one of them pressed. */
+@Composable private fun ThemePreview(settings: ThemeSettings, revision: Int) {
+    val palette = remember(revision) { settings.palette() }
+    val picture = remember(revision) {
+        if (settings.theme == KeyboardTheme.Transparent) settings.image?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } else null
+    }
+    val background = Color(palette?.background ?: colorResource(R.color.keyboard).toArgb())
+    val rest = Color(palette?.letter ?: colorResource(R.color.ink).toArgb())
+    val active = Color(palette?.active ?: colorResource(R.color.ink).toArgb())
+    val accent = Color(palette?.accent ?: colorResource(R.color.ink).toArgb())
+    Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+        if (picture != null) Image(picture, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.matchParentSize().background(background))
+        Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.SpaceEvenly,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            for (row in listOf("Q W E R T Y U", "A S D F G H J")) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                for (key in row.split(' ')) {
+                    val pressed = key == "H"
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BasicText(key, style = TextStyle(fontFamily = inter, fontSize = 20.sp, color = if (pressed) active else rest))
+                        Spacer(Modifier.height(2.dp).width(14.dp).background(if (pressed) accent else Color.Transparent))
+                    }
+                }
+            }
+        }
+    }
 }
 @Composable private fun Card(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colorResource(R.color.sheet)), content = content)
