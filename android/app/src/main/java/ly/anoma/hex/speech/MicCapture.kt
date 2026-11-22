@@ -109,7 +109,7 @@ internal class MicCapture(
                 if (rms > .004) voiced += n
                 count += n
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastUpdate >= 75) {
+                if (now - lastUpdate >= 40) {
                     lastUpdate = now
                     main.post { if (active === ticket && phase == SpeechPhase.Listening) meter(rms.toFloat()) }
                 }

@@ -78,6 +78,8 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard) : Li
         strip.update()
     }
     fun setLevel(value: Float) = strip.setLevel(value)
+    /** The dictated text went in: the flat themes' Hex key draws its check. */
+    fun dictationDone() = strip.dictationDone()
     fun cancelGestures() { strip.cancelGestures(); keys.cancelGestures() }
     /** The editor went away: the next one starts on the letters. */
     fun reset() { closeMenu(); closeEmoji() }

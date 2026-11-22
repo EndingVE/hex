@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -30,11 +31,13 @@ import kotlin.math.roundToInt
 internal class StripView(context: Context, private val ime: HexKeyboard, private val host: KeyboardView,
                          private val look: KeyboardLook) : FrameLayout(context) {
     /** A view that fades while pressed: the flat themes' pressed state, with no box to darken. */
-    private inner class FadeFrame : FrameLayout(context) {
+    private inner class FadeFrame(private val fades: Boolean = true) : FrameLayout(context) {
+        var onPress: ((Boolean) -> Unit)? = null
         override fun setPressed(pressed: Boolean) {
             val changed = pressed != isPressed
             super.setPressed(pressed)
-            if (look.flat && changed) animate().alpha(if (pressed) 0.55f else 1f).setDuration(if (pressed) 100L else 150L).start()
+            if (changed) onPress?.invoke(pressed)
+            if (look.flat && fades && changed) animate().alpha(if (pressed) 0.55f else 1f).setDuration(if (pressed) 100L else 150L).start()
         }
     }
     private val density = resources.displayMetrics.density
@@ -65,11 +68,30 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val well = FrameLayout(context)
     private val scope = DotScopeView(context, look)
     private val cancelKey = FadeFrame()
-    private val hexKey = FadeFrame()
+    private val cancelIcon = icon(R.drawable.ic_cancel)
+    private val hexKey = FadeFrame(fades = !look.flat)
     private val hexFace = View(context)
     private val mark = GlyphImage(context, look.shadow)
     private val check = GlyphImage(context, look.shadow)
     private val spinner = ProgressBar(context, null, 0, android.R.style.Widget_Material_ProgressBar_Small)
+
+    // The flat themes' dictation: one motion model drives the mic, the ring and the check on the key,
+    // the wave in the well and the strip's cross-fade; a Choreographer loop runs only while it moves.
+    private var motion = DictationMotion(reduced = !ValueAnimator.areAnimatorsEnabled())
+    private val glyph = HexGlyphView(context, look) { motion }
+    private val waveView = WaveView(context, look) { motion }
+    private val busy = TextView(context)
+    private var lastFrame = 0L
+    private var running = false
+    private val frame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val dt = if (lastFrame == 0L) 16.667f else ((frameTimeNanos - lastFrame) / 1_000_000f).coerceIn(0f, 100f)
+            lastFrame = frameTimeNanos
+            val more = motion.advance(dt)
+            applyMotion()
+            if (more) Choreographer.getInstance().postFrameCallback(this) else { running = false; lastFrame = 0L }
+        }
+    }
 
     private var idle = true
     private var reveal: ValueAnimator? = null
@@ -130,7 +152,15 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
         if (!look.flat) well.background = shape(look.well, pill / 2f)
         well.clipToOutline = true
-        well.addView(scope, LayoutParams(-1, -1).apply { marginStart = dp(10); marginEnd = dp(10) })
+        if (look.flat) {
+            well.addView(waveView, LayoutParams(-1, -1).apply { marginStart = dp(14); marginEnd = dp(14) })
+            busy.apply {
+                useInter(500); setTextColor(quiet); textSize = 14f; maxLines = 1; gravity = Gravity.CENTER; alpha = 0f
+                text = context.getString(R.string.keyboard_transcribing) + "\u2026"; look.shadowed(this)
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            well.addView(busy, LayoutParams(-1, -1))
+        } else well.addView(scope, LayoutParams(-1, -1).apply { marginStart = dp(10); marginEnd = dp(10) })
         val wellStart = side + px(KeyboardMetrics.GAP / 2)
         addView(well, LayoutParams(-1, pill, Gravity.CENTER_VERTICAL).apply {
             marginStart = wellStart; marginEnd = side + hexWidth + cancelWidth - (cancelWidth - pill) / 2 + dp(6)
@@ -141,7 +171,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             setOnClickListener { ime.cancelSpeech() }
             if (!look.flat) addView(View(context).apply { isDuplicateParentStateEnabled = true; background = pressable(look.modifier) },
                 LayoutParams(pill, pill, Gravity.CENTER))
-            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            addView(cancelIcon, LayoutParams(dp(19), dp(19), Gravity.CENTER))
         }
         addView(cancelKey, LayoutParams(cancelWidth, -1, Gravity.END).apply { marginEnd = side + hexWidth })
 
@@ -149,13 +179,18 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             isFocusable = true
             hexFace.isDuplicateParentStateEnabled = true
             addView(hexFace, LayoutParams(pill, pill, Gravity.CENTER))
-            mark.setImageResource(R.drawable.hex_mark); mark.imageTintList = ColorStateList.valueOf(ink)
-            addView(mark, LayoutParams(px(KeyboardMetrics.MARK), px(KeyboardMetrics.MARK), Gravity.CENTER))
-            check.setImageResource(R.drawable.ic_check); check.imageTintList = ColorStateList.valueOf(if (look.flat) look.active else ink)
-            addView(check, LayoutParams(dp(19), dp(19), Gravity.CENTER))
-            spinner.indeterminateTintList = ColorStateList.valueOf(if (look.flat) look.active else ink)
-            spinner.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            addView(spinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            if (look.flat) {
+                onPress = glyph::setPress
+                addView(glyph, LayoutParams(pill, pill, Gravity.CENTER))
+            } else {
+                mark.setImageResource(R.drawable.hex_mark); mark.imageTintList = ColorStateList.valueOf(ink)
+                addView(mark, LayoutParams(px(KeyboardMetrics.MARK), px(KeyboardMetrics.MARK), Gravity.CENTER))
+                check.setImageResource(R.drawable.ic_check); check.imageTintList = ColorStateList.valueOf(ink)
+                addView(check, LayoutParams(dp(19), dp(19), Gravity.CENTER))
+                spinner.indeterminateTintList = ColorStateList.valueOf(ink)
+                spinner.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                addView(spinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            }
             setOnClickListener { ime.toggleSpeech() }
             setOnTouchListener { v, e -> hexTouch(v, e) }
         }
@@ -219,7 +254,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         update()
     }
     fun update() {
-        val show = idle && !choosing && offered.any { it != null }
+        val show = (idle || look.flat) && !choosing && offered.any { it != null }
         slotRow.visibility = if (show) VISIBLE else GONE
         statusText.visibility = if (idle && !show) VISIBLE else GONE
         menuKey.text = context.getString(when { choosing -> R.string.keyboard_menu_done; show -> R.string.keyboard_menu_more; else -> R.string.keyboard_menu_open })
@@ -238,8 +273,10 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         val processing = phase == SpeechPhase.Transcribing
         if (!menuVisible) { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
         if (idle != wasIdle) showIdle(idle)
-        spinner.visibility = if (processing) VISIBLE else GONE
-        check.visibility = if (!idle && !processing) VISIBLE else GONE
+        if (look.flat) dictation(phase) else {
+            spinner.visibility = if (processing) VISIBLE else GONE
+            check.visibility = if (!idle && !processing) VISIBLE else GONE
+        }
         hexKey.contentDescription = context.getString(when {
             idle -> R.string.keyboard_hex
             processing -> R.string.keyboard_transcribing
@@ -248,13 +285,51 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         scope.contentDescription = context.getString(if (processing) R.string.keyboard_transcribing else R.string.keyboard_recording)
         if (idle || phase == SpeechPhase.Opening) scope.clear()
     }
+
+    /** The flat themes: the motion model takes the phase and the loop starts if anything has to move. */
+    private fun dictation(phase: SpeechPhase) {
+        val reduced = !ValueAnimator.areAnimatorsEnabled()
+        if (reduced != motion.reduced && motion.stage == DictationStage.Mic && !running) motion = DictationMotion(reduced)
+        motion.phase(phase)
+        kick()
+    }
+
+    /** The text was inserted: the key draws its check. */
+    fun dictationDone() { if (look.flat) { motion.done(); kick() } }
+
+    private fun kick() {
+        if (!isAttachedToWindow) { applyMotion(); return }
+        if (running) return
+        running = true; lastFrame = 0L
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    override fun onDetachedFromWindow() {
+        Choreographer.getInstance().removeFrameCallback(frame); running = false; lastFrame = 0L
+        super.onDetachedFromWindow()
+    }
+
+    /** Puts the model's numbers on the views: the strip cross-fades to the recording bar and back. */
+    private fun applyMotion() {
+        val strip = motion.strip.coerceIn(0f, 1.08f)
+        val shown = strip.coerceIn(0f, 1f)
+        idleRow.alpha = 1f - shown
+        idleRow.visibility = if (shown >= 0.99f) INVISIBLE else VISIBLE
+        cancelKey.visibility = if (shown <= 0.01f) GONE else VISIBLE
+        cancelIcon.alpha = shown
+        val grow = if (motion.reduced) 1f else 0.78f + 0.22f * strip
+        cancelIcon.scaleX = grow; cancelIcon.scaleY = grow
+        busy.alpha = (shown - motion.wave.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+        waveView.invalidate(); glyph.invalidate()
+    }
     /** Before [status]: this phase's hint and whether it is idle, so the caller can close the menu first. */
     fun prepare(phase: SpeechPhase, hint: String) { this.hint = hint; idle = phase == SpeechPhase.Idle }
-    fun setLevel(value: Float) = scope.push(value)
+    fun setLevel(value: Float) { if (look.flat) { motion.level(value); kick() } else scope.push(value) }
 
     /** Idle: suggestions and the Hex mark. Dictating: the mark is ✓ and the well grows leftwards out of it. */
     private fun showIdle(idle: Boolean) {
         reveal?.cancel(); reveal = null
+        if (look.flat) { well.visibility = VISIBLE; hexFace.background = null; applyMotion(); return }
         idleRow.visibility = if (idle) VISIBLE else GONE
         well.visibility = if (idle) GONE else VISIBLE
         cancelKey.visibility = if (idle) GONE else VISIBLE

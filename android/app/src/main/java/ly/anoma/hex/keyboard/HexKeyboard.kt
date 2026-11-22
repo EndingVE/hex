@@ -129,6 +129,7 @@ class HexKeyboard : InputMethodService() {
         if (currentInputConnection == null || engine.secure || !isInputViewShown) return
         val options = dictating
         engine.insertDictation(text, if (options?.translate == true) "en" else options?.spoken?.code)
+        view?.dictationDone()
     }
     private fun leaveEditor() { view?.reset(); view?.cancelGestures(); engine.leave(); nextEnglish = null; capture.cancel() }
     override fun onFinishInputView(finishingInput: Boolean) { leaveEditor(); super.onFinishInputView(finishingInput) }
