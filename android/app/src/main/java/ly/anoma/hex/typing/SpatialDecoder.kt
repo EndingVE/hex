@@ -11,14 +11,20 @@ internal data class KeyRect(val left: Double, val top: Double, val right: Double
 }
 /** `space` is the space bar's keycap, or null when unknown: then a tap on the bottom letter row
  * is never read as a missed space. */
-internal class KeyGrid(val centres: Map<Char, KeyPoint>, val pitchX: Double, val pitchY: Double, val space: KeyRect? = null) {
+/** `heightScale` is how much taller (or shorter) than the 100 % keyboard the rows are: the keyboard's
+ * height setting. The tap model is calibrated on the 100 % rows, so a taller or shorter keyboard is read
+ * as the same rows stretched: the vertical spread grows with the rows and the floors below use the 100 %
+ * pitch. Centres and pitches stay the real, measured pixels. */
+internal class KeyGrid(val centres: Map<Char, KeyPoint>, val pitchX: Double, val pitchY: Double, val space: KeyRect? = null,
+                       val heightScale: Double = 1.0) {
     val bottomY = centres.values.maxOf { it.y }
     // R1's reference pitch is 39.5 × 56. Keep its vertical spread and its 6-nat split
     // prior on that layout. On shorter rows the travel to space is shorter: scale its
     // Gaussian (squared-distance) cost, down to the Android 2%-omission prior.
     private val referenceY = pitchX * (56.0 / 39.5)
-    val verticalSpread = .26 * maxOf(pitchY, referenceY)
-    private val rowScale = minOf(1.0, pitchY / referenceY)
+    private val naturalPitchY = pitchY / heightScale
+    val verticalSpread = .26 * maxOf(naturalPitchY, referenceY) * heightScale
+    private val rowScale = minOf(1.0, naturalPitchY / referenceY)
     val missedSpaceCost = maxOf(3.9, 6.0 * rowScale * rowScale)
 }
 internal class SpatialDecoder(val model: TypingModel) {
