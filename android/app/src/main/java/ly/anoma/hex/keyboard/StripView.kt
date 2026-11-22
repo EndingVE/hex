@@ -48,11 +48,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val quiet = look.quiet
     private val key = look.key
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val stripHeight = px(if (landscape) KeyboardMetrics.STRIP_LANDSCAPE else KeyboardMetrics.STRIP)
-    private val centre = px(if (landscape) KeyboardMetrics.STRIP_CENTER_LANDSCAPE else KeyboardMetrics.STRIP_CENTER)
+    /** The height setting: the strip and what sits in it scale by [HeightFit.strip] (never under a 40 dp touch target), glyphs by its square root; widths stay. */
+    private val fit = look.fit(context)
+    private val glyphScale = fit.stripGlyph
+    val stripHeight = px((if (landscape) KeyboardMetrics.STRIP_LANDSCAPE else KeyboardMetrics.STRIP) * fit.strip)
+    private val centre = px((if (landscape) KeyboardMetrics.STRIP_CENTER_LANDSCAPE else KeyboardMetrics.STRIP_CENTER) * fit.strip)
     private val side = px(KeyboardMetrics.SIDE)
     private val hexWidth = px(KeyboardMetrics.HEX_KEY)
-    private val pill = px(KeyboardMetrics.PILL)
+    private val pill = px(KeyboardMetrics.PILL * fit.strip)
     private val cancelWidth = dp(40)
 
     private val idleRow = LinearLayout(context)
@@ -117,7 +120,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         clipChildren = false
 
         statusText.apply {
-            useInter(500); setTextColor(quiet); textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; look.shadowed(this)
+            useInter(500); setTextColor(quiet); textSize = 14f * glyphScale; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; look.shadowed(this)
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(4), 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setOnClickListener { if (choosing) host.backInMenu() }
@@ -125,25 +128,25 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         idleRow.addView(statusText, LinearLayout.LayoutParams(0, -1, 1f))
         for (i in 0..2) {
             if (i > 0) slotRow.addView(dividers[i - 1].apply { setBackgroundColor(look.rule); visibility = if (look.flat) GONE else VISIBLE },
-                LinearLayout.LayoutParams(maxOf(1, dp(1) / 2 + 1), dp(20)).apply { gravity = Gravity.CENTER_VERTICAL })
+                LinearLayout.LayoutParams(maxOf(1, dp(1) / 2 + 1), px(20f * fit.strip)).apply { gravity = Gravity.CENTER_VERTICAL })
             words[i].apply {
-                useInter(if (look.flat) 350 else 450); gravity = Gravity.CENTER; setTextColor(ink); textSize = 16f; look.shadowed(this)
+                useInter(if (look.flat) 350 else 450); gravity = Gravity.CENTER; setTextColor(ink); textSize = 16f * glyphScale; look.shadowed(this)
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
                 setPadding(dp(10), 0, dp(10), 0); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             slotViews[i].apply {
                 isFocusable = true
                 setOnClickListener { offered[i]?.let(ime.engine::pickSuggestion) }
-                addView(words[i], LayoutParams(LayoutParams.WRAP_CONTENT, dp(30), Gravity.CENTER))
+                addView(words[i], LayoutParams(LayoutParams.WRAP_CONTENT, px(30f * fit.strip), Gravity.CENTER))
                 // The flat themes mark the autocorrection with a thin accent line, not a chip.
                 addView(fixLines[i].apply { setBackgroundColor(look.accent); visibility = GONE },
-                    LayoutParams(dp(18), maxOf(1, dp(2)), Gravity.CENTER).apply { topMargin = dp(15) })
+                    LayoutParams(dp(18), maxOf(1, dp(2)), Gravity.CENTER).apply { topMargin = px(15f * fit.strip) })
             }
             slotRow.addView(slotViews[i], LinearLayout.LayoutParams(0, -1, 1f))
         }
         idleRow.addView(slotRow, LinearLayout.LayoutParams(0, -1, 1f))
         menuKey.apply {
-            useInter(550); gravity = Gravity.CENTER; textSize = 14f; setTextColor(ink); look.shadowed(this)
+            useInter(550); gravity = Gravity.CENTER; textSize = 14f * glyphScale; setTextColor(ink); look.shadowed(this)
             setOnClickListener { if (choosing) host.closeMenu() else host.openMenu() }
             setPadding(dp(8), 0, dp(8), 0); isFocusable = true; minimumWidth = dp(40)
         }
@@ -155,7 +158,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         if (look.flat) {
             well.addView(waveView, LayoutParams(-1, -1).apply { marginStart = dp(14); marginEnd = dp(14) })
             busy.apply {
-                useInter(500); setTextColor(quiet); textSize = 14f; maxLines = 1; gravity = Gravity.CENTER; alpha = 0f
+                useInter(500); setTextColor(quiet); textSize = 14f * glyphScale; maxLines = 1; gravity = Gravity.CENTER; alpha = 0f
                 text = context.getString(R.string.keyboard_transcribing) + "\u2026"; look.shadowed(this)
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }
@@ -171,7 +174,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             setOnClickListener { ime.cancelSpeech() }
             if (!look.flat) addView(View(context).apply { isDuplicateParentStateEnabled = true; background = pressable(look.modifier) },
                 LayoutParams(pill, pill, Gravity.CENTER))
-            addView(cancelIcon, LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            addView(cancelIcon, LayoutParams(px(19f * glyphScale), px(19f * glyphScale), Gravity.CENTER))
         }
         addView(cancelKey, LayoutParams(cancelWidth, -1, Gravity.END).apply { marginEnd = side + hexWidth })
 
@@ -184,12 +187,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 addView(glyph, LayoutParams(pill, pill, Gravity.CENTER))
             } else {
                 mark.setImageResource(R.drawable.hex_mark); mark.imageTintList = ColorStateList.valueOf(ink)
-                addView(mark, LayoutParams(px(KeyboardMetrics.MARK), px(KeyboardMetrics.MARK), Gravity.CENTER))
+                addView(mark, LayoutParams(px(KeyboardMetrics.MARK * glyphScale), px(KeyboardMetrics.MARK * glyphScale), Gravity.CENTER))
                 check.setImageResource(R.drawable.ic_check); check.imageTintList = ColorStateList.valueOf(ink)
-                addView(check, LayoutParams(dp(19), dp(19), Gravity.CENTER))
+                addView(check, LayoutParams(px(19f * glyphScale), px(19f * glyphScale), Gravity.CENTER))
                 spinner.indeterminateTintList = ColorStateList.valueOf(ink)
                 spinner.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                addView(spinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
+                addView(spinner, LayoutParams(px(18f * glyphScale), px(18f * glyphScale), Gravity.CENTER))
             }
             setOnClickListener { ime.toggleSpeech() }
             setOnTouchListener { v, e -> hexTouch(v, e) }
@@ -237,7 +240,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             val fix = slot?.kind == Suggestion.Kind.Fix
             if (fix) chip = i
             this.words[i].text = if (typed) context.getString(R.string.keyboard_literal, s) else s
-            this.words[i].background = if (fix && !look.flat) shape(key, dp(15).toFloat()) else null
+            this.words[i].background = if (fix && !look.flat) shape(key, px(15f * fit.strip).toFloat()) else null
             // On the flat themes the middle word, the one a space or a tap puts in, is the active one.
             this.words[i].setTextColor(if (look.flat && i == 1 && !typed) look.active else ink)
             fixLines[i].visibility = if (look.flat && fix) VISIBLE else GONE

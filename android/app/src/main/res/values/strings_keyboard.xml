@@ -68,4 +68,8 @@
     <!-- Hex's settings › Keyboard. -->
     <string name="settings_auto_capitalisation">Auto-capitalisation</string>
     <string name="settings_auto_capitalisation_detail">Capitalise the start of sentences</string>
+    <string name="settings_keyboard_height">Keyboard height</string>
+    <string name="settings_keyboard_height_detail">Taller or shorter keys; the glyphs follow. The width stays.</string>
+    <string name="settings_keyboard_height_reset">Reset</string>
+    <string name="settings_keyboard_height_value">%1$d %%</string>
 </resources>

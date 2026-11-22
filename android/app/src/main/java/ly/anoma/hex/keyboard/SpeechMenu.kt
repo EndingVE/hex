@@ -24,6 +24,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
     private val prefs get() = ime.preferences
     init { addView(body); isFillViewport = true }
     private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
+    private val fit = look.fit(context)
     private fun s(id: Int) = context.getString(id)
     private fun more(value: String) = context.getString(R.string.keyboard_menu_more_value, value)
     private fun onOff(on: Boolean) = s(if (on) R.string.keyboard_on else R.string.keyboard_off)
@@ -81,12 +82,12 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
     private fun row(label: String, value: String, click: () -> Unit) {
         val line = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4))
-            minimumHeight = dp(44); isFocusable = true
+            minimumHeight = dp(maxOf(KeyboardHeight.MIN_TOUCH_DP, 44f * fit.key).roundToInt()); isFocusable = true
             contentDescription = if (value.isEmpty()) label else label + ", " + value.trimEnd(' ', '›')
             setOnClickListener { click() }
         }
         fun text(s: String, weight: Int, color: Int) = TextView(context).apply {
-            text = s; textSize = 15f; useInter(weight); includeFontPadding = false
+            text = s; textSize = 15f * fit.glyph; useInter(weight); includeFontPadding = false
             setTextColor(color); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; look.shadowed(this)
         }
         line.addView(text(label, if (look.flat) 400 else 500, look.active), LinearLayout.LayoutParams(0, -2, 1f))

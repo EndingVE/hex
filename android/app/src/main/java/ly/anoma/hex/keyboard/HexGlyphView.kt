@@ -19,7 +19,8 @@ import kotlin.math.max
  * It also carries the letters' press response: +10 % size, grey to the active colour, accent line below.
  */
 internal class HexGlyphView(context: Context, private val look: KeyboardLook, private val motion: () -> DictationMotion) : View(context) {
-    private val d = resources.displayMetrics.density
+    /** One dp, scaled by the height setting's glyph factor: the drawing keeps its proportions at every keyboard height. */
+    private val d = resources.displayMetrics.density * look.fit(context).stripGlyph
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val capsule = RectF()

@@ -136,7 +136,7 @@ internal class KeyCap(context: Context, fill: Int, description: String, private 
     fun hint(text: String?) {
         if (text == null || look.flat) { hint?.visibility = GONE; return }
         val h = hint ?: TextView(context).apply {
-            textSize = 9.5f; useInter(500); includeFontPadding = false; setTextColor(look.quiet)
+            textSize = 9.5f * look.fit(context).glyph; useInter(500); includeFontPadding = false; setTextColor(look.quiet)
             val d = resources.displayMetrics.density
             face.addView(this, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = (3 * d).roundToInt(); marginEnd = (4.5f * d).roundToInt() })
         }.also { hint = it }
@@ -176,10 +176,13 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
     val ink = look.letter
     val key = look.key
     val modifier = look.modifier
+    /** The keyboard's height setting scales every glyph by this (see [HeightFit.glyph]): text sizes, icons, the lines under them. */
+    val fit = look.fit(context)
+    val glyph = fit.glyph
 
     /** Letters are Gboard's size (19.4 dp capitals); labels such as ?123 are smaller. The flat themes set
      * them lighter and a little smaller, and their small labels in spaced capitals. */
-    fun size(sp: Float, mark: Boolean = false) = if (!flat || mark) sp else if (sp >= 20f) sp * 0.85f else sp * 0.8f
+    fun size(sp: Float, mark: Boolean = false) = glyph * (if (!flat || mark) sp else if (sp >= 20f) sp * 0.85f else sp * 0.8f)
     /** A text key's label: the flat themes drop Gboard's question mark from ?123. */
     fun caption(s: String) = if (flat && s.length > 1) s.removePrefix("?") else s
 
@@ -198,7 +201,7 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
         }
         c.glyph(c.label!!)
         // A line under the glyph: its half height (cap height about 0.73 of the size) and a gap of 6 dp.
-        c.underline(dp(size(sp) * 0.73f / 2f + 6f), if (sp >= 20f || s.length < 2) dp(20) else dp(size(sp) * 0.62f * s.length.coerceAtMost(7) + 4f))
+        c.underline(dp(size(sp) * 0.73f / 2f + 6f * glyph), if (sp >= 20f || s.length < 2) dp(20) else dp(size(sp) * 0.62f * s.length.coerceAtMost(7) + 4f))
         return c
     }
     fun icon(res: Int, desc: String, fill: Int, click: () -> Unit, tint: Int = ink, size: Int = 24): KeyCap {
@@ -206,9 +209,10 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
         val image = GlyphImage(context, look.shadow).apply {
             setImageResource(res); imageTintList = ColorStateList.valueOf(tint)
         }
-        c.face.addView(image, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
+        val box = dp(size * glyph)
+        c.face.addView(image, FrameLayout.LayoutParams(box, box, Gravity.CENTER))
         c.glyph(image)
-        c.underline(dp(size / 2 + 5), dp(20))
+        c.underline(dp((size / 2 + 5) * glyph), dp(20))
         return c
     }
     /** A key that is a thin horizontal line (the flat themes' space bar), its [label] small beneath. */
@@ -216,7 +220,7 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
         val c = cap("", desc, key, 14f, click)
         val line = View(context)
         val lp = FrameLayout.LayoutParams(dp(60), maxOf(1, dp(1.5f)), Gravity.CENTER)
-        lp.topMargin = -dp(5)
+        lp.topMargin = -dp(5f * glyph)
         c.face.addView(line, lp)
         c.glyph(line)
         c.face.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
@@ -225,7 +229,7 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
         }
         c.withoutUnderline()
         c.label?.let { tv ->
-            tv.gravity = Gravity.CENTER; tv.translationY = dp(10).toFloat(); c.unglyph(tv); tv.setTextColor(look.quiet)
+            tv.gravity = Gravity.CENTER; tv.translationY = dp(10f * glyph).toFloat(); c.unglyph(tv); tv.setTextColor(look.quiet)
         }
         return c
     }

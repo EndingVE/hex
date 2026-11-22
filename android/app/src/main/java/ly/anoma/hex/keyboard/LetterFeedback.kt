@@ -36,7 +36,9 @@ internal class LetterFeedback(private val host: ViewGroup, private val look: Key
     private var cell = 0
     private var holding = false
     private val pad get() = dp(3)
-    private val rowHeight get() = dp(36)
+    /** The pop-up's rows and letters follow the height setting like the keys' glyphs. */
+    private val glyph = look.fit(context).glyph
+    private val rowHeight get() = (dp(36) * glyph).roundToInt()
     val choosing get() = holding
     fun selected() = rows.getOrNull(row)?.getOrNull(index)
     fun clear() {
@@ -72,7 +74,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val look: Key
         for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
             for (s in line) addView(TextView(context).apply {
                 text = s; gravity = Gravity.CENTER; setTextColor(look.panelInk)
-                useInter(if (look.flat) 400 else 500); textSize = if (hold) 21f else 27f; includeFontPadding = false
+                useInter(if (look.flat) 400 else 500); textSize = (if (hold) 21f else 27f) * glyph; includeFontPadding = false
             }, LinearLayout.LayoutParams(cell, -1))
         }, LinearLayout.LayoutParams(-1, rowHeight))
         panel = bar; highlight()

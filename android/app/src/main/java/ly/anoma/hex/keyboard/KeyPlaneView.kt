@@ -46,12 +46,14 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private val modifier = caps.modifier
     private val quiet = look.quiet
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    private val rowHeight = px(if (landscape) KeyboardMetrics.ROW_LANDSCAPE else KeyboardMetrics.ROW)
-    private val keyHeight = px(if (landscape) KeyboardMetrics.KEY_HEIGHT_LANDSCAPE else KeyboardMetrics.KEY_HEIGHT)
+    /** The height setting: every vertical size here is the shipped one times this; widths stay. */
+    private val fit = look.fit(context)
+    private val rowHeight = px((if (landscape) KeyboardMetrics.ROW_LANDSCAPE else KeyboardMetrics.ROW) * fit.key)
+    private val keyHeight = px((if (landscape) KeyboardMetrics.KEY_HEIGHT_LANDSCAPE else KeyboardMetrics.KEY_HEIGHT) * fit.key)
     private val insetTop = (rowHeight - keyHeight) / 2
     private val insetBottom = rowHeight - keyHeight - insetTop
-    private val bottomExtra = px(if (landscape) KeyboardMetrics.BOTTOM_LANDSCAPE else KeyboardMetrics.BOTTOM)
-    private val reach = if (landscape) 0 else px(KeyboardMetrics.ROW1_REACH)
+    private val bottomExtra = px((if (landscape) KeyboardMetrics.BOTTOM_LANDSCAPE else KeyboardMetrics.BOTTOM) * fit.key)
+    private val reach = if (landscape) 0 else px(KeyboardMetrics.ROW1_REACH * fit.key)
     private val side = KeyboardMetrics.SIDE * density
     private val gap = KeyboardMetrics.GAP * density
     val menuHeight get() = rowHeight * KeyboardMetrics.MENU_ROWS + bottomExtra + reach
@@ -186,7 +188,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         typesOnLift(enterKey, preview = { null }, holds = { emptyList() }, type = { enterKey.performClick() })
         enterIcon.setImageResource(R.drawable.ic_enter)
         enterIcon.imageTintList = ColorStateList.valueOf(ink)
-        enterKey.face.addView(enterIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        enterKey.face.addView(enterIcon, FrameLayout.LayoutParams(px(24f * fit.glyph), px(24f * fit.glyph), Gravity.CENTER))
         enterKey.glyph(enterIcon)
         var at = 0f
         for ((key, width) in listOf(modeKey to KeyboardMetrics.MODE, comma to KeyboardMetrics.COMMA, emojiKey to KeyboardMetrics.EMOJI,
@@ -317,7 +319,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private fun showPad(page: KeyboardPage, pad: Pad) {
         bottom.visibility = GONE
         val cells = KeyPads.cells(pad)
-        val padKey = maxOf(keyHeight, rowHeight - px(KeyboardMetrics.PAD_ROW_GAP))
+        val padKey = maxOf(keyHeight, rowHeight - px(KeyboardMetrics.PAD_ROW_GAP * fit.key))
         val top = (rowHeight - padKey) / 2; val under = rowHeight - padKey - top
         val lines = KeyPads.rows(pad)
         // The symbol pad's operators stand in one column beside its first three rows.
@@ -462,7 +464,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         val keyboard = height + extra // the keys' and the strip's height as they are
         // Turned, the screen is short: the panel may take up to two thirds of it, with smaller cells.
         val share = if (landscape) 0.67f else 0.6f
-        val grow = minOf(px(KeyboardMetrics.EMOJI_GROW), (resources.displayMetrics.heightPixels * share).toInt() - keyboard).coerceAtLeast(0)
+        val grow = minOf(px(KeyboardMetrics.EMOJI_GROW * fit.key), (resources.displayMetrics.heightPixels * share).toInt() - keyboard).coerceAtLeast(0)
         val height = 3 * rowHeight + reach + extra + grow
         picker?.let(::removeView)
         val p = EmojiPickerView(ContextThemeWrapper(context, look.emojiStyle))
@@ -609,7 +611,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             val row = cap.parent as View
             val dx = maxOf(cap.left - touch.x, 0.0, touch.x - cap.right)
             val dy = maxOf(row.top - touch.y, 0.0, touch.y - row.bottom)
-            val dp = Math.hypot(dx, dy) / density
+            val dp = KeyboardHeight.reachDp(dx, dy, density.toDouble(), fit.key.toDouble())
             if (dp < TypingWord.REACH) near[if (text.single().isUpperCase()) other.uppercaseChar() else other] = dp
         }
         if (near.isEmpty()) return text
@@ -631,7 +633,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         if (q.width == 0 || w.left == q.left) return null
         val centres = letters.mapValues { (_, cap) -> capCentre(cap) }
         return KeyGrid(centres, centres.getValue('w').x - centres.getValue('q').x,
-            centres.getValue('a').y - centres.getValue('q').y, spaceRect()).also { grid = it }
+            centres.getValue('a').y - centres.getValue('q').y, spaceRect(), fit.key.toDouble()).also { grid = it }
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)

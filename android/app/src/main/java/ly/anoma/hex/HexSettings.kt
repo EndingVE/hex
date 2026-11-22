@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -33,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyboardTheme
 import ly.anoma.hex.keyboard.ThemeImage
 import ly.anoma.hex.keyboard.ThemeOpacity
@@ -98,6 +102,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val themeChoice = remember(revision) { typing.theme.theme }
     val themeOpacity = remember(revision) { typing.theme.opacity }
     val themeImage = remember(revision) { typing.theme.image }
+    val keyboardHeight = remember(revision) { typing.theme.height }
     var pictureFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // The system's photo picker: it needs no permission, and hands over only the picture that was chosen.
@@ -223,6 +228,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Rule(); Toggle("Key pop-ups", "Show the letter above your finger", popups) { typing.popups = it }
                             Rule(); Toggle("Haptics", "A light tap when you press a key", haptics) { typing.haptics = it }
                         }
+                        ThemePreview(typing.theme, revision, keyboardHeight / 100f)
+                        HeightCard(keyboardHeight) { typing.theme.height = it }
                         val ink = colorResource(R.color.ink)
                         Card {
                             BasicTextField(value = practice, onValueChange = { practice = it }, maxLines = 4,
@@ -318,7 +325,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
         maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 /** The chosen theme in miniature: its background (and picture), a few keys, and one of them pressed. */
-@Composable private fun ThemePreview(settings: ThemeSettings, revision: Int) {
+@Composable private fun ThemePreview(settings: ThemeSettings, revision: Int, scale: Float = 1f) {
     val palette = remember(revision) { settings.palette() }
     val picture = remember(revision) {
         if (settings.theme == KeyboardTheme.Transparent) settings.image?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } else null
@@ -327,7 +334,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val rest = Color(palette?.letter ?: colorResource(R.color.ink).toArgb())
     val active = Color(palette?.active ?: colorResource(R.color.ink).toArgb())
     val accent = Color(palette?.accent ?: colorResource(R.color.ink).toArgb())
-    Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+    Box(Modifier.fillMaxWidth().height((116 * scale).dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
         if (picture != null) Image(picture, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         Box(Modifier.matchParentSize().background(background))
         Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.SpaceEvenly,
@@ -336,7 +343,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                 for (key in row.split(' ')) {
                     val pressed = key == "H"
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        BasicText(key, style = TextStyle(fontFamily = inter, fontSize = 20.sp, color = if (pressed) active else rest))
+                        BasicText(key, style = TextStyle(fontFamily = inter, fontSize = (20 * Math.sqrt(scale.toDouble())).sp, color = if (pressed) active else rest))
                         Spacer(Modifier.height(2.dp).width(14.dp).background(if (pressed) accent else Color.Transparent))
                     }
                 }
@@ -372,6 +379,38 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
         Box(Modifier.size(38.dp, 23.dp).background(colorResource(if (on) R.color.ink else R.color.modifier), RoundedCornerShape(50))
             .padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
             Spacer(Modifier.size(17.dp).background(colorResource(if (on) R.color.page else R.color.key), RoundedCornerShape(50)))
+        }
+    }
+}
+/** Settings › Keyboard › Keyboard height: a slider over the levels (80 to 130 %) and a Reset to 100 %.
+ * The preview above it and the open keyboard follow as the value changes. */
+@Composable private fun HeightCard(height: Int, change: (Int) -> Unit) {
+    val ink = colorResource(R.color.ink)
+    val track = colorResource(R.color.modifier)
+    val levels = KeyboardHeight.LEVELS
+    val value = stringResource(R.string.settings_keyboard_height_value, height)
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Label(stringResource(R.string.settings_keyboard_height), weight = FontWeight.Medium)
+                    Label(stringResource(R.string.settings_keyboard_height_detail), size = 13, muted = true, lines = 2)
+                }
+                Label(value, muted = true, size = 15)
+            }
+            Slider(value = height.toFloat(), onValueChange = { raw ->
+                val level = KeyboardHeight.nearest(Math.round(raw))
+                if (level != height) change(level)
+            }, valueRange = levels.first().toFloat()..levels.last().toFloat(), steps = levels.size - 2,
+                colors = SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = track,
+                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+                modifier = Modifier.fillMaxWidth().semantics { stateDescription = value })
+            val atDefault = height == KeyboardHeight.DEFAULT
+            Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(track)
+                .clickable(enabled = !atDefault, role = Role.Button) { change(KeyboardHeight.DEFAULT) },
+                contentAlignment = Alignment.Center) {
+                Label(stringResource(R.string.settings_keyboard_height_reset), size = 15, muted = atDefault)
+            }
         }
     }
 }

@@ -42,7 +42,12 @@ internal class KeyboardLook(
     val pressed: Int,
     val well: Int,
     val rule: Int,
+    /** The keyboard's height setting, a percent of the shipped height (see [KeyboardHeight]). */
+    val height: Int = KeyboardHeight.DEFAULT,
 ) {
+    /** What the height setting gives the views in this orientation. */
+    fun fit(context: Context) = HeightFit(height, context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+
     /** A soft shadow under text that sits over a picture. */
     fun shadowed(view: TextView): TextView {
         if (shadow != 0) view.setShadowLayer(view.resources.displayMetrics.density * 2.6f, 0f, view.resources.displayMetrics.density * 0.5f, shadow)
@@ -55,7 +60,7 @@ internal class KeyboardLook(
             // A picture that cannot be read leaves the neutral background, as if none were chosen.
             val palette = if (bitmap == null) ThemePalette.of(settings.theme, settings.opacity, false, 0f)
                 else settings.palette()
-            if (palette == null) return classic(context)
+            if (palette == null) return classic(context, settings.height)
             val picture = bitmap != null && settings.theme == KeyboardTheme.Transparent
             val background = if (picture) CoverDrawable(bitmap!!, palette.background) else ColorDrawable(palette.background)
             return KeyboardLook(
@@ -65,10 +70,10 @@ internal class KeyboardLook(
                 shadow = palette.shadow, lightGlyphs = palette.lightGlyphs,
                 navigationBar = if (picture) android.graphics.Color.TRANSPARENT else palette.background,
                 emojiStyle = if (palette.lightGlyphs) R.style.HexEmojiLight else R.style.HexEmojiDark,
-                key = 0, modifier = 0, pressed = 0, well = 0, rule = 0)
+                key = 0, modifier = 0, pressed = 0, well = 0, rule = 0, height = settings.height)
         }
 
-        private fun classic(context: Context): KeyboardLook {
+        private fun classic(context: Context, height: Int): KeyboardLook {
             fun c(id: Int) = context.getColor(id)
             return KeyboardLook(
                 flat = false, background = ColorDrawable(c(R.color.keyboard)), letter = c(R.color.ink), active = c(R.color.ink),
@@ -76,7 +81,7 @@ internal class KeyboardLook(
                 panelInk = c(R.color.ink), highlight = c(R.color.ink), highlightInk = c(R.color.page), scrim = c(R.color.keyboard),
                 shadow = 0, lightGlyphs = !context.resources.getBoolean(R.bool.light_bars), navigationBar = c(R.color.keyboard),
                 emojiStyle = R.style.HexEmoji, key = c(R.color.key), modifier = c(R.color.modifier), pressed = c(R.color.pressed),
-                well = c(R.color.sheet), rule = c(R.color.rule))
+                well = c(R.color.sheet), rule = c(R.color.rule), height = height)
         }
     }
 }

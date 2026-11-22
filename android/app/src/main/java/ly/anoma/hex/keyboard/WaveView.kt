@@ -16,7 +16,8 @@ import kotlin.math.max
  * channel rises and draws nothing when it is at zero. Everything it shows comes from [motion].
  */
 internal class WaveView(context: Context, private val look: KeyboardLook, private val motion: () -> DictationMotion) : View(context) {
-    private val d = resources.displayMetrics.density
+    /** One dp, scaled by the height setting's glyph factor: the drawing keeps its proportions at every keyboard height. */
+    private val d = resources.displayMetrics.density * look.fit(context).stripGlyph
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeWidth = BAR * d }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
 
