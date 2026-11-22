@@ -2,6 +2,8 @@ package ly.anoma.hex.typing
 
 import android.content.Context
 import java.security.MessageDigest
+import ly.anoma.hex.keyboard.SettingsStore
+import ly.anoma.hex.keyboard.ThemeSettings
 import ly.anoma.hex.speech.Spoken
 
 internal class TypingPreferences(context: Context) {
@@ -28,6 +30,11 @@ internal class TypingPreferences(context: Context) {
     var haptics: Boolean
         get() = prefs.getBoolean("haptics", true)
         set(value) { prefs.edit().putBoolean("haptics", value).apply() }
+    /** Settings › Keyboard › Theme: the look, its opacity level and the private copy of the picture. */
+    val theme = ThemeSettings(object : SettingsStore {
+        override fun get(key: String) = prefs.getString(key, null)
+        override fun set(key: String, value: String?) { prefs.edit().putString(key, value).apply() }
+    }) { java.io.File(it).isFile }
 
     // Remember only explicit rejection of this exact pair in this language; never save typed text.
     private fun pair(language: String, original: String, replacement: String): String {

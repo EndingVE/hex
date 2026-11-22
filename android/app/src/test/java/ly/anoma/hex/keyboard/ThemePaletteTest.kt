@@ -115,4 +115,12 @@ class ThemePaletteTest {
         assertEquals(0.5, meanLuminance(half), 1e-6)
         assertEquals(0.0, meanLuminance(IntArray(0)), 0.0)
     }
+
+    @Test fun blendMovesEveryChannelFromRestToActive() {
+        val grey = 0xFF8A8A8A.toInt(); val white = 0xFFFFFFFF.toInt()
+        assertEquals(grey, blend(grey, white, 0f))
+        assertEquals(white, blend(grey, white, 1f))
+        assertEquals(0xFFC5C5C5.toInt(), blend(grey, white, 0.5f))
+        assertEquals(0xFF5A5A5A.toInt(), blend(0xFF5A5A5A.toInt(), 0xFF000000.toInt(), 0f))
+    }
 }

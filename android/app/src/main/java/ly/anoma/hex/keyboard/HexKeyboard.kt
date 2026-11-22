@@ -10,6 +10,7 @@ import android.provider.UserDictionary
 import java.util.concurrent.Executors
 import android.inputmethodservice.InputMethodService
 import android.view.View
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import ly.anoma.hex.R
@@ -45,6 +46,7 @@ class HexKeyboard : InputMethodService() {
     }
     private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
+        if (key in ThemeSettings.KEYS) view?.post { refreshTheme() }
     }
     internal val previewAllowed get() = !engine.secure
 
@@ -58,7 +60,22 @@ class HexKeyboard : InputMethodService() {
             meter = { view?.setLevel(it) }, insert = ::commitSpeech)
     }
     override fun onEvaluateFullscreenMode() = false
-    override fun onCreateInputView(): View = KeyboardView(this, this).also { view = it; engine.surface = it }
+    override fun onCreateInputView(): View = KeyboardView(this, this).also { view = it; engine.surface = it; chrome(it.look) }
+    /** The navigation bar under the keys follows the theme, so a picture or a flat colour runs to the screen's edge. */
+    private fun chrome(look: KeyboardLook) {
+        val w = window?.window ?: return
+        w.navigationBarColor = look.navigationBar
+        w.insetsController?.setSystemBarsAppearance(if (look.lightGlyphs) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+    }
+    /** Settings changed the theme: a new view takes the place of the old one, the word being typed kept. */
+    private fun refreshTheme() {
+        val shown = view ?: return
+        if (shown.themeSignature == feedback.theme.signature) return
+        setInputView(onCreateInputView())
+        engine.configureTyping(keepWord = true)
+        view?.status(capture.phase, idleHint())
+    }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
@@ -68,6 +85,7 @@ class HexKeyboard : InputMethodService() {
     }
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        refreshTheme()
         view?.cancelGestures()
         engine.configureTyping()
         view?.status(capture.phase, idleHint())

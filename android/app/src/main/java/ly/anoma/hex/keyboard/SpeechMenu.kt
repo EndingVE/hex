@@ -12,7 +12,7 @@ import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
 /** Stays inside the IME window; opening a choice never changes the active editor. */
-internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
+internal class SpeechMenu(context: Context, private val ime: HexKeyboard, private val look: KeyboardLook,
                           private val title: (String) -> Unit, private val close: () -> Unit) : ScrollView(context) {
     private enum class Page(val title: Int) {
         Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
@@ -87,10 +87,10 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         }
         fun text(s: String, weight: Int, color: Int) = TextView(context).apply {
             text = s; textSize = 15f; useInter(weight); includeFontPadding = false
-            setTextColor(context.getColor(color)); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            setTextColor(color); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; look.shadowed(this)
         }
-        line.addView(text(label, 500, R.color.ink), LinearLayout.LayoutParams(0, -2, 1f))
-        line.addView(text(value, 450, R.color.quiet))
+        line.addView(text(label, if (look.flat) 400 else 500, look.active), LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(text(value, 450, look.quiet))
         body.addView(line)
     }
 }

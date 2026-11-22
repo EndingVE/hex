@@ -56,11 +56,11 @@ internal data class ThemePalette(
             return if (light) ThemePalette(
                 flat = true, background = layer, letter = LIGHT_LETTER, active = 0xFFFFFFFF.toInt(), accent = ACCENT,
                 quiet = 0xFFB4B4B4.toInt(), panel = 0xE6141414.toInt(), panelEdge = 0x33FFFFFF, panelInk = 0xFFEFEFEF.toInt(),
-                highlight = 0x33FFFFFF, lightGlyphs = true, shadow = 0x99000000.toInt())
+                highlight = 0x33FFFFFF, lightGlyphs = true, shadow = 0xCC000000.toInt())
             else ThemePalette(
                 flat = true, background = layer, letter = DARK_LETTER, active = 0xFF000000.toInt(), accent = ACCENT,
                 quiet = 0xFF4A4A4A.toInt(),panel = 0xF2F4F4F4.toInt(), panelEdge = 0x33000000, panelInk = 0xFF1A1A1A.toInt(),
-                highlight = 0x1F000000, lightGlyphs = false, shadow = 0x66FFFFFF)
+                highlight = 0x1F000000, lightGlyphs = false, shadow = 0xB3FFFFFF.toInt())
         }
     }
 }

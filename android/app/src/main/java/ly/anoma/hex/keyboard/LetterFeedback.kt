@@ -12,18 +12,18 @@ import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
 /** Both callouts live inside the input window. No popup takes focus away from the editor. */
-internal class LetterFeedback(private val host: ViewGroup) {
+internal class LetterFeedback(private val host: ViewGroup, private val look: KeyboardLook) {
     private val context = host.context
     private fun dp(n: Int) = (context.resources.displayMetrics.density * n).roundToInt()
-    private fun face(id: Int, radius: Int, border: Boolean = false) = GradientDrawable().apply {
-        setColor(context.getColor(id)); cornerRadius = dp(radius).toFloat()
-        if (border) setStroke(dp(1), context.getColor(R.color.modifier))
+    private fun face(color: Int, radius: Int, border: Boolean = false) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+        if (border) setStroke(dp(1), look.panelEdge)
     }
     private var panel: LinearLayout? = null
     // While a held key's list is open the keys behind it fade, as Gboard's do, so the list's edges never
     // sit against half a key.
     private val scrim = View(context).apply {
-        setBackgroundColor(context.getColor(R.color.keyboard)); alpha = 0.67f
+        setBackgroundColor(look.scrim); alpha = 0.67f
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private var dimmed = false
@@ -66,13 +66,13 @@ internal class LetterFeedback(private val host: ViewGroup) {
         bottom = y + h
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = face(R.color.sheet, 10, true); setPadding(pad, pad, pad, pad)
+            background = face(look.panel, 10, true); setPadding(pad, pad, pad, pad)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
             for (s in line) addView(TextView(context).apply {
-                text = s; gravity = Gravity.CENTER; setTextColor(context.getColor(R.color.ink))
-                useInter(500); textSize = if (hold) 21f else 27f; includeFontPadding = false
+                text = s; gravity = Gravity.CENTER; setTextColor(look.panelInk)
+                useInter(if (look.flat) 400 else 500); textSize = if (hold) 21f else 27f; includeFontPadding = false
             }, LinearLayout.LayoutParams(cell, -1))
         }, LinearLayout.LayoutParams(-1, rowHeight))
         panel = bar; highlight()
@@ -95,8 +95,8 @@ internal class LetterFeedback(private val host: ViewGroup) {
             for (i in line.indices) {
                 val label = cells.getChildAt(i) as TextView
                 val on = holding && r == row && i == index
-                label.background = if (on) face(R.color.ink, 7) else null
-                label.setTextColor(context.getColor(if (on) R.color.page else R.color.ink))
+                label.background = if (on) face(look.highlight, 7) else null
+                label.setTextColor(if (on) look.highlightInk else look.panelInk)
             }
         }
     }

@@ -10,9 +10,12 @@ import ly.anoma.hex.typing.Suggestion
 
 /** The keyboard's root view: the strip, then the keys or the Hex menu in their place. */
 internal class KeyboardView(context: Context, private val ime: HexKeyboard) : LinearLayout(context), KeyboardSurface {
-    private val feedback = LetterFeedback(this)
-    private val strip = StripView(context, ime, this)
-    private val keys = KeyPlaneView(context, ime, this, feedback)
+    /** The look this view was built with; the keyboard rebuilds the view when the settings no longer match it. */
+    val themeSignature = ime.feedback.theme.signature
+    val look = KeyboardLook.load(context, ime.feedback.theme)
+    private val feedback = LetterFeedback(this, look)
+    private val strip = StripView(context, ime, this, look)
+    private val keys = KeyPlaneView(context, ime, this, feedback, look)
     private val menu: SpeechMenu
 
     init {
@@ -27,10 +30,10 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard) : Li
             setPadding(bars.left, 0, bars.right, bars.bottom)
             insets
         }
-        setBackgroundColor(context.getColor(R.color.keyboard))
+        background = look.background
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, strip.stripHeight))
         addView(keys, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        menu = SpeechMenu(context, ime, strip::title, ::closeMenu).apply { visibility = GONE }
+        menu = SpeechMenu(context, ime, look, strip::title, ::closeMenu).apply { visibility = GONE }
         addView(menu, LayoutParams(-1, keys.menuHeight))
         status(SpeechPhase.Idle, context.getString(R.string.keyboard_hint_hold))
     }
