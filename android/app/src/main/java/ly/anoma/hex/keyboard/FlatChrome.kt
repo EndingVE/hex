@@ -12,6 +12,27 @@ internal object FlatChrome {
     /** Flat themes keep the idle strip free of hint text unless a menu page title is shown. */
     fun showIdleHint(flat: Boolean, choosing: Boolean): Boolean = !flat || choosing
 
+    /** Shift key's three visual states. */
+    enum class ShiftVisualState { OFF, SHIFTED, CAPS_LOCK }
+
+    /** Letter label shown on a key across all themes (lowercase when unshifted, uppercase when shifted/locked). */
+    fun shownLetter(c: Char, symbols: Boolean, shifted: Boolean, locked: Boolean = false): String =
+        if (!symbols && (shifted || locked)) c.uppercaseChar().toString() else c.toString()
+
+    fun shiftVisualState(shifted: Boolean, locked: Boolean): ShiftVisualState = when {
+        locked -> ShiftVisualState.CAPS_LOCK
+        shifted -> ShiftVisualState.SHIFTED
+        else -> ShiftVisualState.OFF
+    }
+
+    /** Shift glyph tint: uses accent when active on flat themes so it stays distinct even in high contrast. */
+    fun shiftTint(flat: Boolean, state: ShiftVisualState, letterColor: Int, accentColor: Int): Int =
+        if (flat && state != ShiftVisualState.OFF) accentColor else letterColor
+
+    /** Distance in dp below a key's centre for the press underline, clearing lowercase descenders (g, j, p, q, y). */
+    fun letterUnderlineDrop(textSizeSp: Float, glyphScale: Float): Float =
+        textSizeSp * 0.73f / 2f + 8.5f * glyphScale
+
     /** Alpha of the spacebar's language label [elapsedMs] after opening or switching language. */
     fun spaceLabelAlpha(elapsedMs: Long, fadeMs: Long = SPACE_FADE_MS, holdMs: Long = SPACE_HOLD_MS): Float {
         if (elapsedMs <= holdMs) return 1f

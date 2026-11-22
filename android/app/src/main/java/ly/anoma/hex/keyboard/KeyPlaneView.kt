@@ -217,9 +217,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         addView(emojiBottom, LayoutParams(LayoutParams.MATCH_PARENT, rowHeight + bottomExtra))
     }
 
-    private fun cased(c: Char) = if (current?.let { !it.symbols && it.shifted } == true) c.uppercaseChar().toString() else c.toString()
-    /** What a letter key shows: the flat themes always show capitals, and the shift key says whether they type. */
-    private fun shown(c: Char) = if (look.flat) c.uppercaseChar().toString() else cased(c)
+    private fun cased(c: Char) = FlatChrome.shownLetter(c, current?.symbols == true, current?.shifted == true, current?.locked == true)
+    /** What a letter key shows: follows Shift / Caps Lock across all themes. */
+    private fun shown(c: Char) = cased(c)
 
     fun showPage(page: KeyboardPage) {
         val shown = current
@@ -580,8 +580,10 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }
 
     private fun shiftIconFor(page: KeyboardPage) = when { page.locked -> R.drawable.ic_caps_lock; page.shifted -> R.drawable.ic_shift_on; else -> R.drawable.ic_shift }
-    /** On the flat themes shift reads as on by its glyph's colour: active while a capital will type. */
-    private fun paintShift(page: KeyboardPage) { shiftKey?.rest = if (look.flat && (page.shifted || page.locked)) look.active else look.letter }
+    /** On the flat themes shift reads as on by its icon and accent tint, staying distinct in high contrast. */
+    private fun paintShift(page: KeyboardPage) {
+        shiftKey?.rest = FlatChrome.shiftTint(look.flat, FlatChrome.shiftVisualState(page.shifted, page.locked), look.letter, look.accent)
+    }
     private fun shiftDescription(page: KeyboardPage) = context.getString(if (page.locked) R.string.keyboard_caps_lock else R.string.keyboard_shift)
     /** Shift changed and nothing else: new labels on the same keys. */
     private fun relabel(page: KeyboardPage) {

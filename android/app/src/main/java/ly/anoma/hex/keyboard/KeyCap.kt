@@ -207,8 +207,8 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
             c.face.addView(this, FrameLayout.LayoutParams(-1, -1))
         }
         c.glyph(c.label!!)
-        // A line under the glyph: its half height (cap height about 0.73 of the size) and a gap of 6 dp.
-        c.underline(dp(size(sp, wide = s.length != 1) * 0.73f / 2f + 6f * glyph), if (sp >= 20f || s.length < 2) dp(20) else dp(size(sp, wide = true) * 0.62f * s.length.coerceAtMost(7) + 4f))
+        // A line under the glyph: clears lowercase descenders (g, j, p, q, y) while staying inside the keycap.
+        c.underline(dp(FlatChrome.letterUnderlineDrop(size(sp, wide = s.length != 1), glyph)), if (sp >= 20f || s.length < 2) dp(20) else dp(size(sp, wide = true) * 0.62f * s.length.coerceAtMost(7) + 4f))
         return c
     }
     fun icon(res: Int, desc: String, fill: Int, click: () -> Unit, tint: Int = ink, size: Int = 24): KeyCap {
