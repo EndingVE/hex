@@ -95,27 +95,36 @@ internal class HexGlyphView(context: Context, private val look: KeyboardLook, pr
             canvas.drawPath(part, line)
             canvas.restore()
         }
-        val shown = max(mic, orb)
-        if (shown > 0.002f) {
-            val r = ORB + ORB_GAIN * level
-            val t = if (reduced) 1f else mic
-            val w = lerp(r * 2f, 6f, t)
-            val h = lerp(r * 2f, 10.8f, t)
-            val cy = lerp(12f, 8.6f, t)
-            capsule.set(12f - w / 2f, cy - h / 2f, 12f + w / 2f, cy + h / 2f)
-            val colour = if (reduced) (if (mic >= 0.5f) ink else look.accent) else blend(look.accent, ink, mic)
-            line.color = tint(colour, if (reduced) shown else 1f)
-            canvas.drawRoundRect(capsule, w / 2f, w / 2f, line)
-            val orbOnly = (1f - mic) * orb
-            if (orbOnly > 0.01f) { fill.color = tint(look.accent, orbOnly); canvas.drawRoundRect(capsule, w / 2f, w / 2f, fill) }
+        if (reduced) {
+            // Plain fades: the microphone's capsule leaves and a still dot arrives, with no shape change between them.
+            if (mic > 0.01f) {
+                capsule.set(9f, 3.2f, 15f, 14f)
+                line.color = tint(ink, mic)
+                canvas.drawRoundRect(capsule, 3f, 3f, line)
+            }
+            if (orb > 0.01f) { fill.color = tint(look.accent, orb); canvas.drawCircle(12f, 12f, ORB + 0.6f, fill) }
+        } else {
+            val shown = max(mic, orb)
+            if (shown > 0.002f) {
+                val r = ORB + ORB_GAIN * level
+                val w = lerp(r * 2f, 6f, mic)
+                val h = lerp(r * 2f, 10.8f, mic)
+                val cy = lerp(12f, 8.6f, mic)
+                capsule.set(12f - w / 2f, cy - h / 2f, 12f + w / 2f, cy + h / 2f)
+                line.color = tint(blend(look.accent, ink, mic), shown.coerceIn(0f, 1f))
+                canvas.drawRoundRect(capsule, w / 2f, w / 2f, line)
+                val orbOnly = (1f - mic) * orb
+                if (orbOnly > 0.01f) { fill.color = tint(look.accent, orbOnly); canvas.drawRoundRect(capsule, w / 2f, w / 2f, fill) }
+            }
         }
 
-        // The check, drawn by its stroke (or faded in, with reduced motion).
+        // The check is drawn by its stroke while it appears, and fades when it leaves (or both ways, with reduced motion).
         val c = m.check
         if (c > 0.002f) {
-            line.color = tint(look.active, if (reduced) c else 1f)
+            val drawing = m.stage == DictationStage.Done && !reduced
+            line.color = tint(look.active, if (drawing) 1f else c)
             line.strokeWidth = STROKE * 1.1f
-            if (reduced || c >= 0.999f) canvas.drawPath(tick, line)
+            if (!drawing || c >= 0.999f) canvas.drawPath(tick, line)
             else { part.rewind(); PathMeasure(tick, false).getSegment(0f, tickLength * c, part, true); canvas.drawPath(part, line) }
         }
     }

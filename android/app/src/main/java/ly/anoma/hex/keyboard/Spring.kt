@@ -4,12 +4,12 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
- * Critically-tuned damped spring used for every shape change of the dictation key.
- * Stiffness 380 and damping 26 give a damping ratio of about 0.67: a quick start, a 6 % overshoot
- * and a settle in roughly half a second. Time is in milliseconds, values in whatever unit the caller
- * animates. The integration is split into steps of at most 4 ms so different frame lengths agree.
+ * Damped spring used for every shape change of the dictation key.
+ * Stiffness 170 and damping 18 give a damping ratio of about 0.69: a soft start, a 5 % overshoot
+ * and a settle in roughly 0.7 s (the morph itself reads in about a third of a second). Time is in
+ * milliseconds, values in whatever unit the caller animates. The integration is split into steps of at most 4 ms so different frame lengths agree.
  */
-class Spring(initial: Float = 0f, private val stiffness: Float = 380f, private val damping: Float = 26f) {
+class Spring(initial: Float = 0f, private val stiffness: Float = 170f, private val damping: Float = 18f) {
     var value = initial
         private set
     var velocity = 0f
