@@ -58,8 +58,10 @@ internal class KeyboardLook(
         fun load(context: Context, settings: ThemeSettings): KeyboardLook {
             val bitmap = settings.image?.let { BitmapFactory.decodeFile(it) }
             // A picture that cannot be read leaves the neutral background, as if none were chosen.
-            val palette = if (bitmap == null) ThemePalette.of(settings.theme, settings.opacity, false, 0f)
-                else settings.palette()
+            val palette = if (bitmap == null) ThemePalette.of(
+                settings.theme, settings.opacity, false, 0f,
+                settings.highContrast, settings.glyphColor(settings.theme), settings.accentColor(settings.theme)
+            ) else settings.palette()
             if (palette == null) return classic(context, settings.height)
             val picture = bitmap != null && settings.theme == KeyboardTheme.Transparent
             val background = if (picture) CoverDrawable(bitmap!!, palette.background) else ColorDrawable(palette.background)

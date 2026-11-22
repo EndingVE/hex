@@ -35,18 +35,39 @@ internal data class ThemePalette(
         private const val NEUTRAL = 0xFF1C1C1E.toInt()
 
         /** The palette for [theme], or null for Classic. [imageLuma] is the picture's mean luminance (0 to 1). */
-        fun of(theme: KeyboardTheme, opacity: Int, hasImage: Boolean, imageLuma: Float): ThemePalette? = when (theme) {
-            KeyboardTheme.Classic -> null
-            KeyboardTheme.BlackOled -> ThemePalette(
-                flat = true, background = 0xFF000000.toInt(), letter = 0xFF8A8A8A.toInt(), active = 0xFFFFFFFF.toInt(),
-                accent = ACCENT, quiet = 0xFF767676.toInt(), panel = 0xFF161616.toInt(), panelEdge = 0xFF2A2A2A.toInt(),
-                panelInk = 0xFFE0E0E0.toInt(), highlight = 0x33FFFFFF, lightGlyphs = true, shadow = 0)
-            KeyboardTheme.White -> ThemePalette(
-                flat = true, background = 0xFFFFFFFF.toInt(), letter = 0xFF5A5A5A.toInt(), active = 0xFF000000.toInt(),
-                accent = ACCENT, quiet = 0xFF767676.toInt(), panel = 0xFFF4F4F4.toInt(), panelEdge = 0xFFDCDCDC.toInt(),
-                panelInk = 0xFF222222.toInt(), highlight = 0x1F000000, lightGlyphs = false, shadow = 0)
-            KeyboardTheme.Transparent -> transparent(opacity, hasImage, imageLuma)
+        fun of(theme: KeyboardTheme, opacity: Int, hasImage: Boolean, imageLuma: Float,
+               highContrast: Boolean = false, glyphColor: Int? = null, accentColor: Int? = null): ThemePalette? {
+            val base = when (theme) {
+                KeyboardTheme.Classic -> return null
+                KeyboardTheme.BlackOled -> ThemePalette(
+                    flat = true, background = 0xFF000000.toInt(), letter = 0xFF8A8A8A.toInt(), active = 0xFFFFFFFF.toInt(),
+                    accent = ACCENT, quiet = 0xFF767676.toInt(), panel = 0xFF161616.toInt(), panelEdge = 0xFF2A2A2A.toInt(),
+                    panelInk = 0xFFE0E0E0.toInt(), highlight = 0x33FFFFFF, lightGlyphs = true, shadow = 0)
+                KeyboardTheme.White -> ThemePalette(
+                    flat = true, background = 0xFFFFFFFF.toInt(), letter = 0xFF5A5A5A.toInt(), active = 0xFF000000.toInt(),
+                    accent = ACCENT, quiet = 0xFF767676.toInt(), panel = 0xFFF4F4F4.toInt(), panelEdge = 0xFFDCDCDC.toInt(),
+                    panelInk = 0xFF222222.toInt(), highlight = 0x1F000000, lightGlyphs = false, shadow = 0)
+                KeyboardTheme.Transparent -> transparent(opacity, hasImage, imageLuma)
+            }
+            val pure = if (base.lightGlyphs) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+            val letter = if (highContrast) pure else glyphColor ?: base.letter
+            val active = if (highContrast) pure else base.active
+            val accent = accentColor ?: base.accent
+            return base.copy(letter = letter, active = active, accent = accent)
         }
+
+        fun contrastRatio(color: Int, theme: KeyboardTheme, opacity: Int, hasImage: Boolean, imageLuma: Float): Double {
+            val bgLuminance = when (theme) {
+                KeyboardTheme.BlackOled -> 0.0
+                KeyboardTheme.White -> 1.0
+                KeyboardTheme.Transparent -> if (hasImage) effectiveLuminance(imageLuma, opacity) else luminance(NEUTRAL)
+                KeyboardTheme.Classic -> return 21.0
+            }
+            return contrastWithLuminance(luminance(color), bgLuminance)
+        }
+
+        fun isLowContrast(color: Int, theme: KeyboardTheme, opacity: Int, hasImage: Boolean, imageLuma: Float): Boolean =
+            contrastRatio(color, theme, opacity, hasImage, imageLuma) < FlatChrome.MIN_CONTRAST_RATIO
 
         private fun transparent(opacity: Int, hasImage: Boolean, imageLuma: Float): ThemePalette {
             // No picture: a flat neutral, with the light glyphs of the dark themes.

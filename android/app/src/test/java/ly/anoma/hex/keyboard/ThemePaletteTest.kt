@@ -123,4 +123,40 @@ class ThemePaletteTest {
         assertEquals(0xFFC5C5C5.toInt(), blend(grey, white, 0.5f))
         assertEquals(0xFF5A5A5A.toInt(), blend(0xFF5A5A5A.toInt(), 0xFF000000.toInt(), 0f))
     }
+
+    @Test fun highContrastSetsPureWhiteOrPureBlackRestingGlyphs() {
+        val oled = checkNotNull(ThemePalette.of(KeyboardTheme.BlackOled, 50, false, 0f, highContrast = true))
+        assertEquals(0xFFFFFFFF.toInt(), oled.letter)
+        assertEquals(0xFFFFFFFF.toInt(), oled.active)
+
+        val white = checkNotNull(ThemePalette.of(KeyboardTheme.White, 50, false, 0f, highContrast = true))
+        assertEquals(0xFF000000.toInt(), white.letter)
+        assertEquals(0xFF000000.toInt(), white.active)
+
+        val glassDark = checkNotNull(ThemePalette.of(KeyboardTheme.Transparent, 50, true, 0.1f, highContrast = true))
+        assertEquals(0xFFFFFFFF.toInt(), glassDark.letter)
+
+        val glassBright = checkNotNull(ThemePalette.of(KeyboardTheme.Transparent, 0, true, 0.9f, highContrast = true))
+        assertEquals(0xFF000000.toInt(), glassBright.letter)
+    }
+
+    @Test fun customGlyphAndAccentColorsApplyUnlessHighContrastOverridesGlyph() {
+        val cyan = 0xFF38BDF8.toInt()
+        val gold = 0xFFFACC15.toInt()
+        val p = checkNotNull(ThemePalette.of(KeyboardTheme.BlackOled, 50, false, 0f, glyphColor = cyan, accentColor = gold))
+        assertEquals(cyan, p.letter)
+        assertEquals(gold, p.accent)
+
+        val hc = checkNotNull(ThemePalette.of(KeyboardTheme.BlackOled, 50, false, 0f, highContrast = true, glyphColor = cyan, accentColor = gold))
+        assertEquals(0xFFFFFFFF.toInt(), hc.letter)
+        assertEquals(gold, hc.accent)
+    }
+
+    @Test fun lowContrastWarningFlagsColorsBelowWcagThreeToOne() {
+        assertTrue(ThemePalette.isLowContrast(0xFF222222.toInt(), KeyboardTheme.BlackOled, 50, false, 0f))
+        assertFalse(ThemePalette.isLowContrast(0xFF8A8A8A.toInt(), KeyboardTheme.BlackOled, 50, false, 0f))
+        assertTrue(ThemePalette.isLowContrast(0xFFDDDDDD.toInt(), KeyboardTheme.White, 50, false, 0f))
+        assertFalse(ThemePalette.isLowContrast(0xFFE5322D.toInt(), KeyboardTheme.White, 50, false, 0f))
+        assertTrue(ThemePalette.isLowContrast(0xFF2A2A2A.toInt(), KeyboardTheme.Transparent, 50, false, 0f))
+    }
 }

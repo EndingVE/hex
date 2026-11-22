@@ -161,6 +161,12 @@ internal class KeyCap(context: Context, fill: Int, description: String, private 
         const val PRESS_SCALE = 0.1f
         const val PRESS_MS = 120L
         const val RELEASE_MS = 150L
+        /** The flat themes' letters: a lighter stroke and 8.8 % smaller than the first cut (0.85). */
+        const val LETTER_SCALE = 0.775f
+        const val LETTER_WEIGHT = 280
+        /** The period is a bare dot: a heavier stroke and a larger size give it the comma's visual weight. */
+        const val PERIOD_WEIGHT = 700
+        const val PERIOD_SCALE = 1.25f
     }
 }
 
@@ -183,7 +189,7 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
     /** Letters are Gboard's size (19.4 dp capitals); labels such as ?123 are smaller. The flat themes set
      * them lighter and a little smaller, and their small labels in spaced capitals. */
     /** [wide] labels (ENTER, ?123 and the like, several letters in a fixed-width key) shrink with the height but never grow past their 100 % size: they would no longer fit. */
-    fun size(sp: Float, mark: Boolean = false, wide: Boolean = false) = (if (wide) minOf(glyph, 1f) else glyph) * (if (!flat || mark) sp else if (sp >= 20f) sp * 0.85f else sp * 0.8f)
+    fun size(sp: Float, mark: Boolean = false, wide: Boolean = false) = (if (wide) minOf(glyph, 1f) else glyph) * (if (!flat || mark) sp else if (sp >= 20f) sp * KeyCap.LETTER_SCALE else sp * 0.8f)
     /** A text key's label: the flat themes drop Gboard's question mark from ?123. */
     fun caption(s: String) = if (flat && s.length > 1) s.removePrefix("?") else s
 
@@ -192,8 +198,8 @@ internal class KeyCaps(private val context: Context, val look: KeyboardLook, pri
         // Punctuation keeps its size and a heavier stroke: at a letter's lightness a comma all but vanishes.
         val mark = s.length == 1 && !s[0].isLetterOrDigit()
         c.label = TextView(context).apply {
-            text = caption(s); textSize = size(sp, mark, s.length != 1)
-            useInter(if (!flat) (if (sp >= 20f) 400 else 500) else if (mark) 450 else if (sp >= 20f) 300 else 450)
+            text = caption(s); textSize = size(sp, mark, s.length != 1) * (if (flat && s == ".") KeyCap.PERIOD_SCALE else 1f)
+            useInter(if (!flat) (if (sp >= 20f) 400 else 500) else if (s == ".") KeyCap.PERIOD_WEIGHT else if (mark) 450 else if (sp >= 20f) KeyCap.LETTER_WEIGHT else 450)
             if (flat && sp < 20f) letterSpacing = 0.08f
             gravity = Gravity.CENTER; includeFontPadding = false
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setTextColor(ink)

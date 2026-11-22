@@ -67,6 +67,8 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val dividers = List(2) { View(context) }
     private var offered = arrayOfNulls<String>(3)
     private val menuKey = TextView(context)
+    private val menuDotsKey = FadeFrame()
+    private val menuDotsIcon = icon(R.drawable.ic_menu_dots)
 
     private val well = FrameLayout(context)
     private val scope = DotScopeView(context, look)
@@ -151,6 +153,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             setPadding(dp(8), 0, dp(8), 0); isFocusable = true; minimumWidth = dp(40)
         }
         idleRow.addView(menuKey, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, -1))
+        menuDotsKey.apply {
+            contentDescription = context.getString(R.string.keyboard_menu); isFocusable = true
+            setOnClickListener { host.openMenu() }
+            addView(menuDotsIcon, LayoutParams(px(20f * glyphScale), px(20f * glyphScale), Gravity.CENTER))
+        }
+        idleRow.addView(menuDotsKey, LinearLayout.LayoutParams(dp(40), -1))
         addView(idleRow, LayoutParams(-1, -1).apply { marginStart = side; marginEnd = side + hexWidth })
 
         if (!look.flat) well.background = shape(look.well, pill / 2f)
@@ -259,7 +267,16 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     fun update() {
         val show = (idle || look.flat) && !choosing && offered.any { it != null }
         slotRow.visibility = if (show) VISIBLE else GONE
-        statusText.visibility = if (idle && !show) VISIBLE else GONE
+        val showHint = idle && !show && FlatChrome.showIdleHint(look.flat, choosing)
+        // Keep statusText INVISIBLE (rather than GONE) on flat idle so menuDotsKey stays beside the mic.
+        statusText.visibility = when {
+            showHint -> VISIBLE
+            idle && !show && look.flat -> INVISIBLE
+            else -> GONE
+        }
+        val useDots = look.flat && !choosing
+        menuKey.visibility = if (useDots) GONE else VISIBLE
+        menuDotsKey.visibility = if (useDots) VISIBLE else GONE
         menuKey.text = context.getString(when { choosing -> R.string.keyboard_menu_done; show -> R.string.keyboard_menu_more; else -> R.string.keyboard_menu_open })
         menuKey.contentDescription = context.getString(if (choosing) R.string.keyboard_menu_done else R.string.keyboard_menu)
     }

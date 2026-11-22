@@ -23,14 +23,36 @@ internal class ThemeSettings(private val store: SettingsStore, private val exist
     var height: Int
         get() = store[HEIGHT]?.toIntOrNull()?.let(KeyboardHeight::nearest) ?: KeyboardHeight.DEFAULT
         set(value) { store[HEIGHT] = KeyboardHeight.nearest(value).toString() }
+    var highContrast: Boolean
+        get() = store[HIGH_CONTRAST] == "true"
+        set(value) { store[HIGH_CONTRAST] = if (value) "true" else null }
+
+    fun glyphColor(forTheme: KeyboardTheme = theme): Int? = store[glyphKey(forTheme)]?.let(HexColor::parse)
+    fun setGlyphColor(forTheme: KeyboardTheme, color: Int?) {
+        store[glyphKey(forTheme)] = color?.let(HexColor::format)
+    }
+
+    fun accentColor(forTheme: KeyboardTheme = theme): Int? = store[accentKey(forTheme)]?.let(HexColor::parse)
+    fun setAccentColor(forTheme: KeyboardTheme, color: Int?) {
+        store[accentKey(forTheme)] = color?.let(HexColor::format)
+    }
+
+    fun resetColors(forTheme: KeyboardTheme = theme) {
+        setGlyphColor(forTheme, null)
+        setAccentColor(forTheme, null)
+    }
 
     fun setImage(path: String, luma: Float) { store[IMAGE] = path; store[LUMA] = luma.toString() }
     fun clearImage() { store[IMAGE] = null; store[LUMA] = null }
 
     /** The flat palette for the current choices, null on Classic. */
-    fun palette() = ThemePalette.of(theme, opacity, image != null, imageLuma)
+    fun palette() = ThemePalette.of(theme, opacity, image != null, imageLuma, highContrast, glyphColor(theme), accentColor(theme))
 
-    val signature get() = listOf(theme.id, opacity, image.orEmpty(), imageLuma, height).joinToString("|")
+    val signature get() = listOf(
+        theme.id, opacity, image.orEmpty(), imageLuma, height, highContrast,
+        glyphColor(theme)?.let(HexColor::format).orEmpty(),
+        accentColor(theme)?.let(HexColor::format).orEmpty()
+    ).joinToString("|")
 
     companion object {
         private const val THEME = "theme"
@@ -38,7 +60,11 @@ internal class ThemeSettings(private val store: SettingsStore, private val exist
         private const val IMAGE = "themeImage"
         private const val LUMA = "themeImageLuma"
         private const val HEIGHT = "keyboardHeight"
+        private const val HIGH_CONTRAST = "themeHighContrast"
+        private fun glyphKey(theme: KeyboardTheme) = "themeGlyph_${theme.id}"
+        private fun accentKey(theme: KeyboardTheme) = "themeAccent_${theme.id}"
         /** The preference keys that change the look, for a listener. */
-        val KEYS = setOf(THEME, OPACITY, IMAGE, LUMA, HEIGHT)
+        val KEYS = setOf(THEME, OPACITY, IMAGE, LUMA, HEIGHT, HIGH_CONTRAST) +
+            KeyboardTheme.entries.flatMap { listOf(glyphKey(it), accentKey(it)) }
     }
 }

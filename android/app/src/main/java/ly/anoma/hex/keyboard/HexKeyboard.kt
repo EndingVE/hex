@@ -89,6 +89,7 @@ class HexKeyboard : InputMethodService() {
         view?.cancelGestures()
         engine.configureTyping()
         view?.status(capture.phase, idleHint())
+        view?.flashSpaceLanguage()
     }
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {

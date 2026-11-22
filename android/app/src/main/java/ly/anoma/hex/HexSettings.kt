@@ -8,23 +8,31 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
@@ -38,16 +46,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ly.anoma.hex.keyboard.HexColor
 import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyboardTheme
 import ly.anoma.hex.keyboard.ThemeImage
 import ly.anoma.hex.keyboard.ThemeOpacity
+import ly.anoma.hex.keyboard.ThemePalette
 import ly.anoma.hex.keyboard.ThemeSettings
 import ly.anoma.hex.speech.*
 import ly.anoma.hex.typing.TypingPreferences
@@ -102,7 +113,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val themeChoice = remember(revision) { typing.theme.theme }
     val themeOpacity = remember(revision) { typing.theme.opacity }
     val themeImage = remember(revision) { typing.theme.image }
+    val highContrast = remember(revision) { typing.theme.highContrast }
     val keyboardHeight = remember(revision) { typing.theme.height }
+    val accentColor = remember(revision) { Color(typing.theme.palette()?.accent ?: ThemePalette.ACCENT) }
     var pictureFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // The system's photo picker: it needs no permission, and hands over only the picture that was chosen.
@@ -229,7 +242,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Rule(); Toggle("Haptics", "A light tap when you press a key", haptics) { typing.haptics = it }
                         }
                         ThemePreview(typing.theme, revision, keyboardHeight / 100f)
-                        HeightCard(keyboardHeight) { typing.theme.height = it }
+                        HeightCard(keyboardHeight, accentColor) { typing.theme.height = it }
                         val ink = colorResource(R.color.ink)
                         Card {
                             BasicTextField(value = practice, onValueChange = { practice = it }, maxLines = 4,
@@ -287,7 +300,15 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 }
                             }
                         }
-                        if (themeChoice != KeyboardTheme.Classic) Label("These themes light the key you touch instead of showing a pop-up.", muted = true, size = 13, lines = 3)
+                        if (themeChoice != KeyboardTheme.Classic) {
+                            Card {
+                                Toggle("High contrast", "Pure white or black resting letters and icons", highContrast) {
+                                    typing.theme.highContrast = it
+                                }
+                            }
+                            ThemeColorCard(typing.theme, themeChoice, themeOpacity, themeImage != null, highContrast, revision)
+                            Label("These themes light the key you touch instead of showing a pop-up.", muted = true, size = 13, lines = 3)
+                        }
                     }
                     Page.Styles -> Card {
                         Style.entries.forEachIndexed { i, it ->
@@ -382,15 +403,14 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
         }
     }
 }
-/** Settings › Keyboard › Keyboard height: a slider over the levels (80 to 130 %) and a Reset to 100 %.
- * The preview above it and the open keyboard follow as the value changes. */
-@Composable private fun HeightCard(height: Int, change: (Int) -> Unit) {
-    val ink = colorResource(R.color.ink)
+/** Settings › Keyboard › Keyboard height: a thin, accent-coloured slider over 80–130 % and a Reset to 100 %. */
+@Composable private fun HeightCard(height: Int, accent: Color, change: (Int) -> Unit) {
     val track = colorResource(R.color.modifier)
+    val thumbRing = colorResource(R.color.sheet)
     val levels = KeyboardHeight.LEVELS
     val value = stringResource(R.string.settings_keyboard_height_value, height)
     Card {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
                     Label(stringResource(R.string.settings_keyboard_height), weight = FontWeight.Medium)
@@ -398,18 +418,273 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                 }
                 Label(value, muted = true, size = 15)
             }
-            Slider(value = height.toFloat(), onValueChange = { raw ->
-                val level = KeyboardHeight.nearest(Math.round(raw))
-                if (level != height) change(level)
-            }, valueRange = levels.first().toFloat()..levels.last().toFloat(), steps = levels.size - 2,
-                colors = SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = track,
-                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
-                modifier = Modifier.fillMaxWidth().semantics { stateDescription = value })
+            ThinLevelSlider(
+                fraction = (height - levels.first()).toFloat() / (levels.last() - levels.first()),
+                accent = accent,
+                track = track,
+                ring = thumbRing,
+                description = value,
+                onFraction = { f ->
+                    val raw = levels.first() + f * (levels.last() - levels.first())
+                    val level = KeyboardHeight.nearest(Math.round(raw))
+                    if (level != height) change(level)
+                }
+            )
             val atDefault = height == KeyboardHeight.DEFAULT
             Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(track)
                 .clickable(enabled = !atDefault, role = Role.Button) { change(KeyboardHeight.DEFAULT) },
                 contentAlignment = Alignment.Center) {
                 Label(stringResource(R.string.settings_keyboard_height_reset), size = 15, muted = atDefault)
+            }
+        }
+    }
+}
+
+@Composable private fun ThinLevelSlider(fraction: Float, accent: Color, track: Color, ring: Color, description: String, onFraction: (Float) -> Unit) {
+    val currentOnFraction by rememberUpdatedState(onFraction)
+    Canvas(
+        Modifier.fillMaxWidth().height(32.dp)
+            .semantics { stateDescription = description }
+            .pointerInput(Unit) {
+                detectTapGestures { pos -> currentOnFraction((pos.x / size.width).coerceIn(0f, 1f)) }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    currentOnFraction((change.position.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+    ) {
+        val r = 8.dp.toPx()
+        val usable = (size.width - 2 * r).coerceAtLeast(1f)
+        val cy = size.height / 2f
+        val barH = 3.dp.toPx()
+        val cx = r + fraction.coerceIn(0f, 1f) * usable
+        drawRoundRect(track, Offset(r, cy - barH / 2f), Size(usable, barH), CornerRadius(barH / 2f, barH / 2f))
+        drawRoundRect(accent, Offset(r, cy - barH / 2f), Size((cx - r).coerceAtLeast(0f), barH), CornerRadius(barH / 2f, barH / 2f))
+        drawCircle(ring, r + 1.5.dp.toPx(), Offset(cx, cy))
+        drawCircle(accent, r, Offset(cx, cy))
+    }
+}
+
+private enum class ColorTarget(val label: String) {
+    Glyph("Letters & icons"),
+    Accent("Accent")
+}
+
+private val SWATCHES = listOf(
+    0xFFFFFFFF.toInt(), 0xFF8A8A8A.toInt(), 0xFF5A5A5A.toInt(), 0xFF000000.toInt(),
+    0xFFE5322D.toInt(), 0xFFFF9500.toInt(), 0xFF34C759.toInt(), 0xFF38BDF8.toInt(),
+    0xFFA78BFA.toInt(), 0xFFF472B6.toInt()
+)
+
+/** Per-theme custom colour card: target tabs, 2D saturation/value box, hue slider, #RRGGBB input, swatches, live row preview and WCAG warning. */
+@Composable private fun ThemeColorCard(
+    settings: ThemeSettings,
+    theme: KeyboardTheme,
+    opacity: Int,
+    hasImage: Boolean,
+    highContrast: Boolean,
+    revision: Int
+) {
+    var target by rememberSaveable { mutableStateOf(ColorTarget.Accent) }
+    val basePalette = remember(theme, opacity, hasImage, settings.imageLuma) {
+        ThemePalette.of(theme, opacity, hasImage, settings.imageLuma)
+    } ?: return
+    val customGlyph = remember(revision, theme) { settings.glyphColor(theme) }
+    val customAccent = remember(revision, theme) { settings.accentColor(theme) }
+    val activeColorInt = when (target) {
+        ColorTarget.Glyph -> customGlyph ?: basePalette.letter
+        ColorTarget.Accent -> customAccent ?: basePalette.accent
+    }
+
+    var hsv by remember(theme, target) { mutableStateOf(HexColor.toHsv(activeColorInt)) }
+    var hexDraft by remember(theme, target) { mutableStateOf(HexColor.format(activeColorInt)) }
+
+    // Keep HSV & text field in sync when Reset or external change updates the stored color.
+    LaunchedEffect(activeColorInt) {
+        val formatted = HexColor.format(activeColorInt)
+        if (HexColor.parse(hexDraft) != activeColorInt) {
+            hexDraft = formatted
+            hsv = HexColor.toHsv(activeColorInt)
+        }
+    }
+
+    fun applyColor(colorInt: Int, updateHsv: Boolean = true) {
+        if (updateHsv) hsv = HexColor.toHsv(colorInt)
+        hexDraft = HexColor.format(colorInt)
+        when (target) {
+            ColorTarget.Glyph -> settings.setGlyphColor(theme, colorInt)
+            ColorTarget.Accent -> settings.setAccentColor(theme, colorInt)
+        }
+    }
+
+    val track = colorResource(R.color.modifier)
+    val ink = colorResource(R.color.ink)
+    val effectivePalette = remember(revision, theme, opacity, hasImage, highContrast) { settings.palette() ?: basePalette }
+    val lowContrastColor = when {
+        target == ColorTarget.Glyph && highContrast -> null
+        else -> activeColorInt.takeIf { ThemePalette.isLowContrast(it, theme, opacity, hasImage, settings.imageLuma) }
+    }
+    val hasCustom = customGlyph != null || customAccent != null
+
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column {
+                Label("Custom colours", weight = FontWeight.Medium)
+                Label("Saved per theme · ${theme.title}", size = 13, muted = true)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ColorTarget.entries.forEach { option ->
+                    val selected = option == target
+                    val swatch = when (option) {
+                        ColorTarget.Glyph -> customGlyph ?: basePalette.letter
+                        ColorTarget.Accent -> customAccent ?: basePalette.accent
+                    }
+                    Row(
+                        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
+                            .background(colorResource(if (selected) R.color.ink else R.color.modifier))
+                            .clickable(role = Role.RadioButton) { target = option }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(Modifier.size(16.dp).clip(CircleShape).background(Color(swatch))
+                            .border(1.dp, colorResource(if (selected) R.color.page else R.color.rule), CircleShape))
+                        Column(Modifier.weight(1f)) {
+                            Label(option.label, size = 13, weight = FontWeight.Medium, inverted = selected)
+                        }
+                    }
+                }
+            }
+
+            // 2D Saturation / Value box
+            val hueColor = remember(hsv[0]) { Color(HexColor.fromHsv(hsv[0], 1f, 1f)) }
+            Canvas(
+                Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp))
+                    .pointerInput(target, theme) {
+                        detectTapGestures { pos ->
+                            val s = (pos.x / size.width).coerceIn(0f, 1f)
+                            val v = 1f - (pos.y / size.height).coerceIn(0f, 1f)
+                            hsv = floatArrayOf(hsv[0], s, v)
+                            applyColor(HexColor.fromHsv(hsv[0], s, v), updateHsv = false)
+                        }
+                    }
+                    .pointerInput(target, theme) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            val s = (change.position.x / size.width).coerceIn(0f, 1f)
+                            val v = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
+                            hsv = floatArrayOf(hsv[0], s, v)
+                            applyColor(HexColor.fromHsv(hsv[0], s, v), updateHsv = false)
+                        }
+                    }
+            ) {
+                drawRect(Brush.horizontalGradient(listOf(Color.White, hueColor)))
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                val px = (hsv[1].coerceIn(0f, 1f)) * size.width
+                val py = (1f - hsv[2].coerceIn(0f, 1f)) * size.height
+                drawCircle(Color.Black.copy(alpha = 0.45f), 9.dp.toPx(), Offset(px, py), style = Stroke(2.5.dp.toPx()))
+                drawCircle(Color.White, 8.dp.toPx(), Offset(px, py), style = Stroke(2.dp.toPx()))
+            }
+
+            // Hue slider
+            val hueColors = remember {
+                listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+            }
+            Canvas(
+                Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(11.dp))
+                    .pointerInput(target, theme) {
+                        detectTapGestures { pos ->
+                            val h = (pos.x / size.width).coerceIn(0f, 1f) * 360f
+                            hsv = floatArrayOf(h, hsv[1], hsv[2])
+                            applyColor(HexColor.fromHsv(h, hsv[1], hsv[2]), updateHsv = false)
+                        }
+                    }
+                    .pointerInput(target, theme) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            val h = (change.position.x / size.width).coerceIn(0f, 1f) * 360f
+                            hsv = floatArrayOf(h, hsv[1], hsv[2])
+                            applyColor(HexColor.fromHsv(h, hsv[1], hsv[2]), updateHsv = false)
+                        }
+                    }
+            ) {
+                drawRect(Brush.horizontalGradient(hueColors))
+                val hx = (hsv[0].coerceIn(0f, 360f) / 360f) * size.width
+                drawCircle(Color.White, 9.dp.toPx(), Offset(hx, size.height / 2f), style = Stroke(2.5.dp.toPx()))
+            }
+
+            // #RRGGBB field + current swatch
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(Color(activeColorInt))
+                    .border(1.dp, colorResource(R.color.rule), CircleShape))
+                BasicTextField(
+                    value = hexDraft,
+                    onValueChange = { input ->
+                        val cleaned = input.take(7).uppercase()
+                        hexDraft = cleaned
+                        HexColor.parse(cleaned)?.let { parsed -> applyColor(parsed, updateHsv = true) }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = SolidColor(ink),
+                    modifier = Modifier.weight(1f)
+                )
+                Label(if ((target == ColorTarget.Glyph && customGlyph == null) || (target == ColorTarget.Accent && customAccent == null)) "Default" else "Custom", size = 12, muted = true)
+            }
+
+            // Suggested swatches
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                SWATCHES.forEach { swatch ->
+                    val selected = (swatch and 0x00FFFFFF) == (activeColorInt and 0x00FFFFFF)
+                    Box(
+                        Modifier.size(26.dp).clip(CircleShape).background(Color(swatch))
+                            .border(if (selected) 2.dp else 1.dp, if (selected) ink else colorResource(R.color.rule), CircleShape)
+                            .clickable(role = Role.Button) { applyColor(swatch, updateHsv = true) }
+                    )
+                }
+            }
+
+            // Live single-row keyboard preview with an active key
+            Box(
+                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Color(if (theme == KeyboardTheme.Transparent && !hasImage) 0xFF1C1C1E.toInt() else effectivePalette.background or 0xFF000000.toInt())),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (k in listOf("A", "S", "D", "F", "G", "H", "J")) {
+                        val active = k == "H"
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            BasicText(
+                                k,
+                                style = TextStyle(
+                                    fontFamily = inter,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Light,
+                                    color = Color(if (active) effectivePalette.active else effectivePalette.letter)
+                                )
+                            )
+                            Spacer(Modifier.height(2.dp).width(14.dp).background(if (active) Color(effectivePalette.accent) else Color.Transparent))
+                        }
+                    }
+                }
+            }
+
+            if (lowContrastColor != null) {
+                val ratio = ThemePalette.contrastRatio(lowContrastColor, theme, opacity, hasImage, settings.imageLuma)
+                Label("Low contrast (${String.format("%.1f", ratio)}:1) — may be hard to read", size = 13, muted = true, lines = 2)
+            }
+
+            Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(track)
+                .clickable(enabled = hasCustom, role = Role.Button) { settings.resetColors(theme) },
+                contentAlignment = Alignment.Center) {
+                Label("Reset colours", size = 15, muted = !hasCustom)
             }
         }
     }

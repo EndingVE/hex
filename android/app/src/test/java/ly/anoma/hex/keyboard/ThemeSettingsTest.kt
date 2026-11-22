@@ -103,8 +103,31 @@ class ThemeSettingsTest {
         s.setImage("/files/theme/bg.jpg", 0.2f); seen += s.signature
         s.setImage("/files/theme/bg.jpg", 0.7f); seen += s.signature
         s.theme = KeyboardTheme.White; seen += s.signature
-        assertEquals(6, seen.size)
+        s.highContrast = true; seen += s.signature
+        s.setGlyphColor(KeyboardTheme.White, 0xFF112233.toInt()); seen += s.signature
+        s.setAccentColor(KeyboardTheme.White, 0xFF38BDF8.toInt()); seen += s.signature
+        assertEquals(9, seen.size)
         assertEquals(s.signature, settings(store).signature)
         assertNotEquals("", s.signature)
+    }
+
+    @Test fun customColorsAreStoredPerThemeAndCanBeReset() {
+        val store = MapStore()
+        val s = settings(store)
+        s.setGlyphColor(KeyboardTheme.BlackOled, 0xFF38BDF8.toInt())
+        s.setAccentColor(KeyboardTheme.BlackOled, 0xFFFACC15.toInt())
+        s.setAccentColor(KeyboardTheme.White, 0xFF34C759.toInt())
+
+        val reloaded = settings(store)
+        assertEquals(0xFF38BDF8.toInt(), reloaded.glyphColor(KeyboardTheme.BlackOled))
+        assertEquals(0xFFFACC15.toInt(), reloaded.accentColor(KeyboardTheme.BlackOled))
+        assertNull(reloaded.glyphColor(KeyboardTheme.White))
+        assertEquals(0xFF34C759.toInt(), reloaded.accentColor(KeyboardTheme.White))
+        assertNull(reloaded.accentColor(KeyboardTheme.Transparent))
+
+        reloaded.resetColors(KeyboardTheme.BlackOled)
+        assertNull(reloaded.glyphColor(KeyboardTheme.BlackOled))
+        assertNull(reloaded.accentColor(KeyboardTheme.BlackOled))
+        assertEquals(0xFF34C759.toInt(), reloaded.accentColor(KeyboardTheme.White))
     }
 }

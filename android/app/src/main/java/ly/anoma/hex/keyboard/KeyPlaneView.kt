@@ -1,5 +1,6 @@
 package ly.anoma.hex.keyboard
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -85,6 +86,13 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private val hostAt = IntArray(2)
     private var deleting = false
     private var repeated = false
+    private var lastSpaceLabel: String? = null
+    private val fadeSpaceRunnable = Runnable {
+        val tv = spaceKey.label ?: return@Runnable
+        if (!look.flat) return@Runnable
+        if (!ValueAnimator.areAnimatorsEnabled()) tv.alpha = 0f
+        else tv.animate().alpha(0f).setDuration(FlatChrome.SPACE_FADE_MS).start()
+    }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val spaceGesture = SpaceGesture(KeyboardMetrics.CURSOR_START * density, KeyboardMetrics.CURSOR_STEP * density, slop.toFloat())
     private var cursorSlide: CursorSlide? = null
@@ -145,6 +153,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             else caps.cap("", context.getString(R.string.keyboard_space), caps.key, 14f) { typeSpace() }
         spaceKey.sound = AudioManager.FX_KEYPRESS_SPACEBAR
         spaceKey.label?.setTextColor(quiet)
+        if (look.flat) spaceKey.label?.alpha = 0f
         spaceKey.setOnLongClickListener { host.openLanguageMenu(); true }
         // A press that leaves the key still types its space on lifting: a quick tap that drifts must
         // never lose it. Only a slide that moved the cursor, or the long press's menu, types none.
@@ -306,10 +315,10 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         comma.contentDescription = context.getString(when (commaText) { "@" -> R.string.keyboard_at; "/" -> R.string.keyboard_slash; else -> R.string.keyboard_comma })
         // An app's own label, else Gboard's symbol for the editor's action.
         val label = page.enter.label
-        // The flat themes name the action in small capitals (RETURN) instead of drawing its symbol.
-        val named = label ?: if (look.flat) actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return) else null
-        enterKey.label?.text = if (look.flat) named?.uppercase().orEmpty() else label.orEmpty()
-        enterIcon.setImageResource(actionIcon(page.enter.action))
+        val showText = FlatChrome.enterShowsText(look.flat)
+        val named = if (showText) label else null
+        enterKey.label?.text = named.orEmpty()
+        enterIcon.setImageResource(if (showText) actionIcon(page.enter.action) else R.drawable.ic_enter)
         enterIcon.visibility = if (named == null) View.VISIBLE else View.GONE
         enterKey.contentDescription = label ?: actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return)
     }
@@ -346,10 +355,10 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             PadAction.Space -> (if (look.flat) caps.bar(context.getString(R.string.keyboard_space)) { ime.engine.space() }
                 else caps.icon(R.drawable.ic_space, context.getString(R.string.keyboard_space), fill, { ime.engine.space() }))
                 .also { it.sound = AudioManager.FX_KEYPRESS_SPACEBAR }
-            PadAction.Enter -> (page.enter.label?.let { caps.cap(if (look.flat) it.uppercase() else it, it, fill, 17f, ime.engine::enter) }
-                ?: if (look.flat) caps.cap((actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return)).uppercase(),
-                    actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return), fill, 17f, ime.engine::enter)
-                else caps.icon(actionIcon(page.enter.action), actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return),
+            PadAction.Enter -> (if (!FlatChrome.enterShowsText(look.flat))
+                caps.icon(R.drawable.ic_enter, actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return), fill, ime.engine::enter)
+            else page.enter.label?.let { caps.cap(it, it, fill, 17f, ime.engine::enter) }
+                ?: caps.icon(actionIcon(page.enter.action), actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return),
                     fill, ime.engine::enter)).also { it.sound = AudioManager.FX_KEYPRESS_RETURN }
             else -> caps.cap(label, if (key.action is PadAction.Go && key.word == 0) context.getString(R.string.keyboard_phone_symbols) else label,
                 fill, when { key.word != 0 -> 17f; label.length > 1 -> 21f; else -> 26f }) { act(key.action) }
@@ -642,11 +651,27 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     fun clearCallout() {
         pendingAccents?.let(::removeCallbacks); pendingAccents = null; feedback.clear()
     }
-    fun refreshSpace() {
+    fun refreshSpace(flash: Boolean = false) {
         val next = ime.preferences.options(ime.nextEnglish)
         spaceKey.contentDescription = context.getString(R.string.keyboard_space_language, next.spoken.label)
-        spaceKey.label?.text = if (next.translate) context.getString(R.string.keyboard_space_translate, next.spoken.label) else next.spoken.label
+        val labelText = if (next.translate) context.getString(R.string.keyboard_space_translate, next.spoken.label) else next.spoken.label
+        val changed = lastSpaceLabel != null && lastSpaceLabel != labelText
+        lastSpaceLabel = labelText
+        spaceKey.label?.text = labelText
         spaceKey.label?.textSize = caps.size(if (next.translate) 12f else 14f)
+        if (look.flat) {
+            if (flash || changed) flashSpaceLabel()
+        } else {
+            spaceKey.label?.alpha = 1f
+        }
+    }
+    fun flashSpaceLabel() {
+        val tv = spaceKey.label ?: return
+        if (!look.flat) { tv.alpha = 1f; return }
+        removeCallbacks(fadeSpaceRunnable)
+        tv.animate().cancel()
+        tv.alpha = 1f
+        postDelayed(fadeSpaceRunnable, FlatChrome.SPACE_HOLD_MS)
     }
     fun cancelGestures() {
         clearCallout(); endSlide(); roll.clear()
@@ -655,5 +680,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         deleting = false
         deleteKey?.isPressed = false
     }
-    override fun onDetachedFromWindow() { cancelGestures(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        removeCallbacks(fadeSpaceRunnable); spaceKey.label?.animate()?.cancel()
+        cancelGestures(); super.onDetachedFromWindow()
+    }
 }
