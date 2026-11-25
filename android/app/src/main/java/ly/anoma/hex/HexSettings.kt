@@ -61,6 +61,7 @@ import ly.anoma.hex.keyboard.ThemeOpacity
 import ly.anoma.hex.keyboard.ThemePalette
 import ly.anoma.hex.keyboard.ThemeSettings
 import ly.anoma.hex.speech.*
+import ly.anoma.hex.typing.LearnedModel
 import ly.anoma.hex.typing.TypingPreferences
 
 private enum class Page(val title: String) {
@@ -108,8 +109,12 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val autocorrect = remember(revision) { typing.autocorrect }
     val swearWords = remember(revision) { typing.suggestSwearWords }
     val spatial = remember(revision) { typing.spatial }
+    val glideTyping = remember(revision) { typing.glideTyping }
+    val learnFromTyping = remember(revision) { typing.learnFromTyping }
     val popups = remember(revision) { typing.popups }
     val haptics = remember(revision) { typing.haptics }
+    var confirmClearLearned by remember { mutableStateOf(false) }
+    var clearedNotice by remember { mutableStateOf(false) }
     val themeChoice = remember(revision) { typing.theme.theme }
     val themeOpacity = remember(revision) { typing.theme.opacity }
     val themeImage = remember(revision) { typing.theme.image }
@@ -237,9 +242,41 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Rule(); Toggle(stringResource(R.string.settings_auto_capitalisation), stringResource(R.string.settings_auto_capitalisation_detail),
                                 autoCapitalize) { typing.autoCapitalize = it }
                             Rule(); Toggle("Autocorrect", "Fix typos when you press space", autocorrect) { typing.autocorrect = it }
+                            Rule(); Toggle("Glide typing", "Slide across letters to type", glideTyping) { typing.glideTyping = it }
+                            Rule(); Toggle("Learn from typing", "Improve word and email suggestions on this device", learnFromTyping) { typing.learnFromTyping = it }
                             Rule(); Toggle("Suggest swear words", "Slurs are never suggested", swearWords) { typing.suggestSwearWords = it }
                             Rule(); Toggle("Key pop-ups", "Show the letter above your finger", popups) { typing.popups = it }
                             Rule(); Toggle("Haptics", "A light tap when you press a key", haptics) { typing.haptics = it }
+                        }
+                        Card {
+                            if (!confirmClearLearned) {
+                                Entry(
+                                    "Clear learned data",
+                                    if (clearedNotice) "Learned words and emails cleared" else "Remove learned words, phrases and email addresses",
+                                    if (clearedNotice) "✓" else "",
+                                    action = { confirmClearLearned = true; clearedNotice = false }
+                                )
+                            } else {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Label("Clear all learned words and emails?", weight = FontWeight.Medium)
+                                    Label("This removes your on-device typing history and cannot be undone.", size = 13, muted = true, lines = 2)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(colorResource(R.color.modifier))
+                                            .clickable(role = Role.Button) { confirmClearLearned = false },
+                                            contentAlignment = Alignment.Center) { Label("Cancel", size = 15) }
+                                        Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(colorResource(R.color.ink))
+                                            .clickable(role = Role.Button) {
+                                                LearnedModel(LearnedModel.file(context)).clear()
+                                                typing.learnedClearedAt = System.currentTimeMillis()
+                                                confirmClearLearned = false
+                                                clearedNotice = true
+                                            },
+                                            contentAlignment = Alignment.Center) { Label("Clear", size = 15, inverted = true, weight = FontWeight.Medium) }
+                                    }
+                                }
+                            }
                         }
                         ThemePreview(typing.theme, revision, keyboardHeight / 100f)
                         HeightCard(keyboardHeight, accentColor) { typing.theme.height = it }
@@ -256,7 +293,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     Page.Privacy -> {
                         Card {
                             Entry("Everything stays on this device", "Voice and typed text are never uploaded")
-                            Rule(); Entry("Typing history", "Hex stores no keystrokes or transcripts")
+                            Rule(); Entry("Typing history", "Learned words and emails stay on this device only, never include passwords, and can be turned off or cleared in Keyboard settings", value = "")
                         }
                         Card {
                             Entry("Privacy policy", action = { open(Page.Policy) })
@@ -381,7 +418,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
 @Composable private fun RowScope.RowTitle(title: String, note: String?) {
     Column(Modifier.weight(1f)) {
         Label(title, weight = FontWeight.Medium)
-        if (note != null) Label(note, size = 13, muted = true)
+        if (note != null) Label(note, size = 13, muted = true, lines = 4)
     }
 }
 @Composable private fun Entry(title: String, note: String? = null, value: String = "›", action: (() -> Unit)? = null) {

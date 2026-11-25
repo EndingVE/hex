@@ -14,7 +14,11 @@ internal data class Suggestion(val text: String, val kind: Kind) {
 
 /** The current word, and the one a space just finished while the next is typed. Both the keyboard
  * and replay feed the real tap at each letter. */
-internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
+internal class TypingWord(
+    val decoder: SpatialDecoder,
+    val spatial: Boolean,
+    @Volatile var learned: LearnedModel? = null,
+) {
     private val model = decoder.model
     var token = ""
         private set
@@ -67,8 +71,9 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
                 val finished = currentToken(text.dropLast(1)) ?: return emptyList()
                 val previous = finished.lowercase()
                 val index = model.context(previous)
+                val userNext = learned?.nextWords(model.language, previous, 3).orEmpty()
                 val next = if (index >= 0) model.nextWords(index, suggestSwearWords, fill = false) else emptyList()
-                (next + commonWords[model.language].orEmpty()).filter {
+                (userNext + next + commonWords[model.language].orEmpty()).filter {
                     it.lowercase() != previous && !model.neverSuggest.blocks(it.lowercase(), suggestSwearWords, index)
                 }
             }
@@ -116,7 +121,10 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
         if (autocorrect && fix == null && model.language == "en") suggestOnly[lower]?.let { add(matchCase(token, it)) }
         // Your own word, completed once two letters match, before the dictionary's: a word you added is
         // likelier what you mean than a reading's runner-up ("zor" offers "Zorbex" beside the fix "or").
-        if (token.length >= 2) decoder.personal?.completions(token)?.firstOrNull()?.let { add(yours(it)) }
+        if (token.length >= 2) {
+            decoder.personal?.completions(token)?.firstOrNull()?.let { add(yours(it)) }
+            learned?.completions(model.language, token, 2)?.firstOrNull()?.let { add(it) }
+        }
         val short = if (token.length <= 3) model.completionsAfter(lower, previous, suggestSwearWords).map { shown(model.text(it)) } else emptyList()
         if (fix == null) short.firstOrNull { s -> pool.none { it.equals(s, ignoreCase = true) } }?.let(::add)
         val readings = autocorrect && spatial && token.length >= 2 && !protected()
@@ -125,6 +133,7 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
         for (s in short) add(s)
         // Your own words before the rest of the dictionary's (iOS lists UILexicon terms with them).
         decoder.personal?.completions(token)?.forEach { add(yours(it)) }
+        learned?.completions(model.language, token, 3)?.forEach { add(it) }
         for (w in model.completions(lower, suggestSwearWords, previous)) add(shown(model.text(w)))
         if (readings && token.length < 3) for (r in decision().readings) add(reading(r.text))
         if (pool.isEmpty()) return listOf(typed)
@@ -211,6 +220,7 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
         personal?.shortcut(token)?.let { return it }
         // Your own word: never corrected into another, and spelled your way ("github" -> "GitHub").
         personal?.index(token)?.takeIf { it >= 0 }?.let { return yours(personal.text(it)).takeIf { s -> s != token } }
+        if (learned?.isLearned(model.language, token) == true) return null
         if (literalOnly || blocked(token)) return null
         val lower = token.lowercase()
         val allCaps = token.length >= 2 && token.all { it.isUpperCase() }
@@ -292,7 +302,8 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
     }
 
     private fun knows(spelling: String) = spelling.lowercase().let {
-        model.index(it) >= 0 || model.known(it) || it in shorthand || (decoder.personal?.index(it) ?: -1) >= 0
+        model.index(it) >= 0 || model.known(it) || it in shorthand ||
+            (decoder.personal?.index(it) ?: -1) >= 0 || learned?.isLearned(model.language, it) == true
     }
 
     // Keeps the word this space finished for the next word's revision or join. After a split or a

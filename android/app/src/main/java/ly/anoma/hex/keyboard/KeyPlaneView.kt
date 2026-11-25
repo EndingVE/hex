@@ -61,7 +61,16 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private val letters = LinkedHashMap<Char, KeyCap>()
     private var grid: KeyGrid? = null
     private var pendingAccents: Runnable? = null
+    private val rowsHost = object : FrameLayout(context) {
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = handleFlowIntercept(ev) || super.onInterceptTouchEvent(ev)
+        override fun onTouchEvent(event: MotionEvent): Boolean = handleFlowTouch(event) || super.onTouchEvent(event)
+    }
     private val rows = LinearLayout(context)
+    private val trail = FlowTrailView(context, look)
+    private var flowPointerId = -1
+    private var flowOrigin = KeyPoint(0.0, 0.0)
+    private var flowActive = false
+    private val flowPoints = ArrayList<KeyPoint>(64)
     private val bottom = KeyRowLayout(context, 10f, side, gap, insetTop, insetBottom + bottomExtra)
     private val modeKey: KeyCap
     private val enterKey: KeyCap
@@ -118,7 +127,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     init {
         orientation = VERTICAL
         rows.orientation = VERTICAL
-        addView(rows, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        rowsHost.addView(rows, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        rowsHost.addView(trail, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(rowsHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(bottom, LayoutParams(LayoutParams.MATCH_PARENT, rowHeight + bottomExtra))
         modeKey = caps.cap(context.getString(R.string.keyboard_numbers_label), context.getString(R.string.keyboard_numbers),
             modifier, 17f, ime.engine::mode)
@@ -167,7 +178,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                         if (typing) v.performClick()
                     }
                     v.isPressed = true; cursorSlide = null; spaceGesture.down(e.x, e.y, e.eventTime)
-                    spacePoint = KeyPoint((v.left + e.x).toDouble(), (bottom.top - rows.top + e.y).toDouble())
+                    spacePoint = KeyPoint((v.left + e.x).toDouble(), (bottom.top - rowsHost.top + e.y).toDouble())
                     postDelayed(switchLanguage, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> if (v.isPressed) {
@@ -491,7 +502,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         p.emojiGridRows = ((height - (KeyboardMetrics.EMOJI_HEADER + 2 * KeyboardMetrics.EMOJI_TITLE) * density) /
             (resources.displayMetrics.widthPixels.toFloat() / columns)).coerceAtLeast(1f)
         p.layoutParams.height = height
-        rows.visibility = GONE; bottom.visibility = GONE
+        rowsHost.visibility = GONE; bottom.visibility = GONE
         p.visibility = VISIBLE; emojiBottom.visibility = VISIBLE
         emojiOpen = true
     }
@@ -499,7 +510,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         if (!emojiOpen) return
         cancelGestures()
         picker?.let(::removeView); picker = null; emojiBottom.visibility = GONE
-        rows.visibility = VISIBLE; bottom.visibility = VISIBLE
+        rowsHost.visibility = VISIBLE; bottom.visibility = VISIBLE
         emojiOpen = false
     }
 
@@ -634,7 +645,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         (cap.parent as View).top + cap.paddingTop + (cap.height - cap.paddingTop - cap.paddingBottom) / 2.0)
     private fun spaceRect(): KeyRect? {
         if (spaceKey.width == 0) return null
-        val top = bottom.top - rows.top + spaceKey.paddingTop.toDouble()
+        val top = bottom.top - rowsHost.top + spaceKey.paddingTop.toDouble()
         return KeyRect(spaceKey.left + spaceKey.paddingLeft.toDouble(), top, spaceKey.right - spaceKey.paddingRight.toDouble(),
             top + spaceKey.height - spaceKey.paddingTop - spaceKey.paddingBottom)
     }
@@ -677,10 +688,119 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }
     fun cancelGestures() {
         clearCallout(); endSlide(); roll.clear()
+        flowActive = false; flowPointerId = -1; flowPoints.clear(); trail.clear()
         removeCallbacks(repeatDelete); removeCallbacks(switchLanguage)
         spaceKey.isPressed = false
         deleting = false
         deleteKey?.isPressed = false
+    }
+
+    private fun isOnLetterKey(x: Float, y: Float): Boolean {
+        for (cap in letters.values) {
+            val row = cap.parent as? View ?: continue
+            if (x >= cap.left && x < cap.right && y >= row.top && y < row.bottom) return true
+        }
+        return false
+    }
+
+    private fun handleFlowIntercept(e: MotionEvent): Boolean {
+        if (!ime.engine.flowAllowed || current?.symbols == true || current?.pad != null || emojiOpen) {
+            if (flowActive) { flowActive = false; flowPointerId = -1; trail.clear() }
+            return false
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                flowActive = false
+                flowPoints.clear()
+                if (isOnLetterKey(e.x, e.y)) {
+                    flowPointerId = e.getPointerId(0)
+                    flowOrigin = KeyPoint(e.x.toDouble(), e.y.toDouble())
+                    flowPoints.add(flowOrigin)
+                } else {
+                    flowPointerId = -1
+                }
+                return false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!flowActive) flowPointerId = -1
+                return flowActive
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (flowActive) return true
+                val idx = if (flowPointerId >= 0) e.findPointerIndex(flowPointerId) else -1
+                if (idx < 0 || feedback.choosing || deleting) return false
+                val x = e.getX(idx)
+                val y = e.getY(idx)
+                val dist = kotlin.math.hypot(x - flowOrigin.x, y - flowOrigin.y)
+                val threshold = maxOf(slop.toDouble(), 0.35 * (geometry()?.pitchX ?: (36.0 * density)))
+                if (dist >= threshold) {
+                    flowActive = true
+                    clearCallout()
+                    roll.clear()
+                    for (cap in letters.values) cap.isPressed = false
+                    trail.start(flowOrigin.x.toFloat(), flowOrigin.y.toFloat(), e.downTime)
+                    for (h in 0 until e.historySize) {
+                        val hx = e.getHistoricalX(idx, h)
+                        val hy = e.getHistoricalY(idx, h)
+                        flowPoints.add(KeyPoint(hx.toDouble(), hy.toDouble()))
+                        trail.addPoint(hx, hy, e.getHistoricalEventTime(h))
+                    }
+                    flowPoints.add(KeyPoint(x.toDouble(), y.toDouble()))
+                    trail.addPoint(x, y, e.eventTime)
+                    rowsHost.parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val wasActive = flowActive
+                flowPointerId = -1
+                flowActive = false
+                return wasActive
+            }
+            else -> return flowActive
+        }
+    }
+
+    private fun handleFlowTouch(e: MotionEvent): Boolean {
+        if (!flowActive) return false
+        val idx = e.findPointerIndex(flowPointerId)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (idx >= 0) {
+                    for (h in 0 until e.historySize) {
+                        val hx = e.getHistoricalX(idx, h)
+                        val hy = e.getHistoricalY(idx, h)
+                        flowPoints.add(KeyPoint(hx.toDouble(), hy.toDouble()))
+                        trail.addPoint(hx, hy, e.getHistoricalEventTime(h))
+                    }
+                    val x = e.getX(idx)
+                    val y = e.getY(idx)
+                    flowPoints.add(KeyPoint(x.toDouble(), y.toDouble()))
+                    trail.addPoint(x, y, e.eventTime)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (idx >= 0) {
+                    val x = e.getX(idx)
+                    val y = e.getY(idx)
+                    flowPoints.add(KeyPoint(x.toDouble(), y.toDouble()))
+                    trail.addPoint(x, y, e.eventTime)
+                }
+                trail.endStroke()
+                val pts = ArrayList(flowPoints)
+                flowActive = false; flowPointerId = -1; flowPoints.clear()
+                ime.engine.flow(pts, geometry())
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                flowActive = false; flowPointerId = -1; flowPoints.clear()
+                trail.clear()
+                return true
+            }
+        }
+        return true
     }
     override fun onDetachedFromWindow() {
         removeCallbacks(fadeSpaceRunnable); spaceKey.label?.animate()?.cancel()

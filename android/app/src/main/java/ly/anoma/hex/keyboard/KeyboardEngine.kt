@@ -9,13 +9,15 @@ import android.view.inputmethod.EditorInfo
 import java.util.concurrent.Executor
 import ly.anoma.hex.speech.Spoken
 import ly.anoma.hex.speech.SpokenText
+import ly.anoma.hex.typing.FlowDecoder
 import ly.anoma.hex.typing.KeyGrid
 import ly.anoma.hex.typing.KeyPoint
+import ly.anoma.hex.typing.LearnedModel
 import ly.anoma.hex.typing.PersonalWords
 import ly.anoma.hex.typing.SpatialDecoder
 import ly.anoma.hex.typing.Suggestion
+import ly.anoma.hex.typing.TypingConfig
 import ly.anoma.hex.typing.TypingModel
-import ly.anoma.hex.typing.TypingPreferences
 import ly.anoma.hex.typing.TypingWord
 
 /** What the engine shows: the keys' page and the strip's slots. */
@@ -30,14 +32,15 @@ internal interface KeyboardSurface {
  * It talks to the editor only through [KeyboardTextTarget] and to the views through [KeyboardSurface]. */
 internal class KeyboardEngine(
     private val target: KeyboardTextTarget,
-    private val feedback: TypingPreferences,
+    private val feedback: TypingConfig,
     private val layoutLanguage: () -> Spoken,
     private val loadDecoder: (String) -> SpatialDecoder,
     /** Reads Android's personal dictionary for a model; runs on [background]. */
     private val readPersonal: ((TypingModel) -> PersonalWords)? = null,
     private val background: Executor = Executor { it.run() },
     private val clock: () -> Long = { SystemClock.uptimeMillis() },
-    private val main: Handler = Handler(Looper.getMainLooper()),
+    private val main: Handler? = null,
+    private val learned: LearnedModel? = null,
 ) {
     private companion object {
         /** The fix and the decoder's readings wait for this pause in typing: working them out costs a
@@ -47,13 +50,18 @@ internal class KeyboardEngine(
     private var pendingChip: Runnable? = null
     var surface: KeyboardSurface? = null
     private val models = HashMap<String, SpatialDecoder>()
+    private val flowDecoders = HashMap<String, FlowDecoder>()
     private var word: TypingWord? = null
     private var editor: EditorInfo? = null
     private var ordinaryField = false
+    private var emailField = false
+    private var noPersonalizedLearning = false
     private var prefix = ""
     private var expectedCaret = -1
     private data class Undo(val language: String, val original: String, val replacement: String)
     private var undo: Undo? = null
+    private data class FlowState(val word: String, val leadingSpace: Boolean, val alternatives: List<String>)
+    private var flowState: FlowState? = null
     private val shift = ShiftState()
     private var symbols = false
     private var more = false
@@ -70,6 +78,8 @@ internal class KeyboardEngine(
     private var heldAnchor: String? = null
     var secure = true
         private set
+    private val canLearn get() = !secure && !noPersonalizedLearning && feedback.learnFromTyping
+    val flowAllowed get() = ordinaryField && !symbols && pad == null && feedback.glideTyping && !secure
 
     fun startInput(attribute: EditorInfo) {
         editor = attribute
@@ -81,8 +91,11 @@ internal class KeyboardEngine(
             InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
             else -> false
         }
+        noPersonalizedLearning = (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        emailField = kind == InputType.TYPE_CLASS_TEXT && !secure &&
+            variation in setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
         ordinaryField = kind == InputType.TYPE_CLASS_TEXT && !secure &&
-            attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0 &&
+            !noPersonalizedLearning &&
             variation !in setOf(InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
                 InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_FILTER) &&
             attribute.inputType and (InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE) == 0
@@ -164,10 +177,10 @@ internal class KeyboardEngine(
     /** The symbol pad's !?#: back to the symbol page. */
     fun symbolsPage() { resetTyping(); pad = null; symbols = true; more = false; showPlane() }
     private fun resetTyping() {
-        cancelChip(); word?.reset(); undo = null; expectedCaret = -1; prefix = ""
+        cancelChip(); word?.reset(); undo = null; flowState = null; expectedCaret = -1; prefix = ""
     }
     private fun clearSpaces() { spaceAnchor = null; pickedAnchor = null; heldAnchor = null }
-    private fun cancelChip() { pendingChip?.let(main::removeCallbacks); pendingChip = null }
+    private fun cancelChip() { pendingChip?.let { main?.removeCallbacks(it) }; pendingChip = null }
     fun configureTyping(keepWord: Boolean = false) {
         val language = layoutLanguage().layoutCode
         val active = word
@@ -178,32 +191,66 @@ internal class KeyboardEngine(
         resetTyping()
         word = if (ordinaryField) {
             try {
-                TypingWord(models.getOrPut(language) { loadDecoder(language).also(::loadPersonal) }, feedback.spatial)
+                TypingWord(models.getOrPut(language) { loadDecoder(language).also(::loadPersonal) }, feedback.spatial, learned)
                     .also { it.suggestSwearWords = feedback.suggestSwearWords }
             } catch (_: java.io.IOException) { null } // The editor can still type if its assets cannot be read.
         } else null
         showPlane()
-        showSuggestions(word)
+        if (!showEmailSuggestions(before())) showSuggestions(word)
+    }
+
+    private fun emailToken(before: String): String? {
+        if (secure || !feedback.learnFromTyping || learned == null) return null
+        val tok = before.takeLast(64).takeLastWhile { !it.isWhitespace() && it !in "([{\"'<,;:" }
+        if (emailField) return tok
+        if (!ordinaryField) return null
+        if ('@' in tok) return tok
+        if (tok.length >= 3 && learned.emailSuggestions(tok, 1).isNotEmpty()) return tok
+        return null
+    }
+
+    private fun showEmailSuggestions(before: String): Boolean {
+        val lm = learned ?: return false
+        val tok = emailToken(before) ?: return false
+        val hits = lm.emailSuggestions(tok, 3)
+        if (emailField) {
+            surface?.suggestions(hits.map { Suggestion(it, Suggestion.Kind.Word) })
+            return true
+        }
+        if (hits.isNotEmpty() && ('@' in tok || word?.token.isNullOrEmpty())) {
+            surface?.suggestions(hits.map { Suggestion(it, Suggestion.Kind.Word) })
+            return true
+        }
+        return false
     }
 
     // The strip while a word is typed: completions at once, then, after a pause, the model's whole
     // strip with what space will put in. A fix you turned down twice shows as a plain word.
     private fun showSuggestions(w: TypingWord?) {
         cancelChip()
+        val curBefore = before()
         if (w != null && w.token.isNotEmpty()) {
-            surface?.suggestions(w.strip(autocorrect = false))
+            val emailHits = emailToken(curBefore)?.let { learned?.emailSuggestions(it, 2) }.orEmpty()
+            val baseSlots = w.strip(autocorrect = false)
+            val merged = if (emailHits.isEmpty()) baseSlots else (baseSlots.take(2) + Suggestion(emailHits.first(), Suggestion.Kind.Word)).take(3)
+            surface?.suggestions(merged)
             if (!feedback.autocorrect || !canEndWord()) return
             val token = w.token
             pendingChip = Runnable {
                 pendingChip = null
-                if (word === w && w.token == token) surface?.suggestions(w.strip(autocorrect = true).map {
-                    if (it.kind == Suggestion.Kind.Fix && feedback.blocked(w.decoder.model.language, token, it.text))
-                        Suggestion(it.text, Suggestion.Kind.Word) else it
-                })
-            }.also { main.postDelayed(it, CHIP_PAUSE_MS) }
+                if (word === w && w.token == token) {
+                    val slots = w.strip(autocorrect = true).map {
+                        if (it.kind == Suggestion.Kind.Fix && feedback.blocked(w.decoder.model.language, token, it.text))
+                            Suggestion(it.text, Suggestion.Kind.Word) else it
+                    }
+                    val withEmail = if (emailHits.isEmpty()) slots else (slots.take(2) + Suggestion(emailHits.first(), Suggestion.Kind.Word)).take(3)
+                    surface?.suggestions(withEmail)
+                }
+            }.also { main?.postDelayed(it, CHIP_PAUSE_MS) }
             return
         }
-        val b = if (w != null && !symbols && selStart == selEnd) before() else null
+        if (showEmailSuggestions(curBefore)) return
+        val b = if (w != null && !symbols && selStart == selEnd) curBefore else null
         showPredictions(if (b != null && TypingWord.boundary(b.lastOrNull())) b else null)
     }
     /** Next words for the text before the cursor, capitalised as shift would be. */
@@ -271,19 +318,88 @@ internal class KeyboardEngine(
         } finally { target.endBatch() }
     }
 
+    /** Glide/Flow gesture completed on the letters plane: decode, auto-space, insert best, offer alternatives. */
+    fun flow(points: List<KeyPoint>, grid: KeyGrid?) {
+        if (!flowAllowed || grid == null || !target.connected || points.size < 2) return
+        val w = word ?: return
+        resetTyping(); clearSpaces()
+        val b = takeHeldSpace(before())
+        val leadingSpace = b.isNotEmpty() && !b.last().isWhitespace() && b.last() !in "([{\u201C\u2018'\"/"
+        val effectiveBefore = if (leadingSpace) "$b " else b
+        val prevText = TypingWord.previousWord(effectiveBefore).takeIf { it.isNotEmpty() }
+        val prevIdx = w.decoder.model.context(prevText.orEmpty())
+        val lang = w.decoder.model.language
+        val fd = flowDecoders.getOrPut(lang) { FlowDecoder(w.decoder.model, w.decoder.personal, learned) }
+            .also { it.personal = w.decoder.personal; it.learned = learned }
+        val cands = fd.decode(grid, points, prevIdx, prevText, feedback.suggestSwearWords,
+            capitalize = capsWanted(), allCaps = shift.locked, limit = 3)
+        if (cands.isEmpty()) return
+        val best = cands[0].text
+        val commitText = if (leadingSpace) " $best" else best
+        target.beginBatch()
+        val committed = try { target.commit(commitText) } finally { target.endBatch() }
+        if (!committed) return
+        flowState = FlowState(best, leadingSpace, cands.map { it.text })
+        if (canLearn) learned?.recordWord(lang, best, prevText)
+        surface?.suggestions(cands.map { Suggestion(it.text, Suggestion.Kind.Word) })
+        inputDone()
+    }
+
     /** A strip slot was tapped. What was typed, a fix or a word goes in with its space, unless the text
      * after the cursor already starts with a space or closing mark: then the space waits for the next
      * key that starts a word. A space right after a picked word is swallowed (it still counts towards
      * double-space), and a closing mark takes its place. */
     fun pickSuggestion(text: String) {
+        val fs = flowState
+        if (fs != null && !symbols && canEndWord() && endsWith(fs.word)) {
+            if (replace(fs.word, text)) {
+                flowState = fs.copy(word = text)
+                val lang = word?.decoder?.model?.language ?: layoutLanguage().layoutCode
+                if (canLearn) {
+                    val b = before().dropLast(text.length)
+                    val prevText = TypingWord.previousWord(b).takeIf { it.isNotEmpty() }
+                    learned?.recordWord(lang, text, prevText, weight = 2)
+                }
+                val slots = listOf(Suggestion(text, Suggestion.Kind.Word)) +
+                    fs.alternatives.filter { !it.equals(text, ignoreCase = true) }.take(2).map { Suggestion(it, Suggestion.Kind.Word) }
+                surface?.suggestions(slots)
+                inputDone()
+            }
+            return
+        }
+        val curBefore = before()
+        val eTok = emailToken(curBefore)
+        if (eTok != null && learned != null) {
+            if ('@' in eTok && '@' !in text) {
+                val oldDomain = eTok.substringAfter('@')
+                if (replace(oldDomain, text)) {
+                    if (canLearn) learned.recordEmail(eTok.substringBefore('@') + "@" + text)
+                    resetTyping(); clearSpaces(); surface?.suggestions(emptyList()); inputDone()
+                }
+                return
+            }
+            if ('@' in text && (emailField || eTok.isEmpty() || text.startsWith(eTok, ignoreCase = true))) {
+                if (replace(eTok, text)) {
+                    if (canLearn) learned.recordEmail(text)
+                    resetTyping(); clearSpaces(); surface?.suggestions(emptyList()); inputDone()
+                }
+                return
+            }
+        }
         val w = word ?: return
         if (symbols || !canEndWord()) return
         val old = w.token
         if (old.isNotEmpty() && !endsWith(prefix + old)) { resetTyping(); surface?.suggestions(emptyList()); return }
-        if (old.isEmpty() && !w.startsWord(before())) return
+        if (old.isEmpty() && !w.startsWord(curBefore)) return
         val holds = SpaceRules.separates(target.after(1))
         clearSpaces()
         if (replace(old, if (holds) text else "$text ")) {
+            if (canLearn) {
+                val prevText = TypingWord.previousWord(curBefore.dropLast(old.length)).takeIf { it.isNotEmpty() }
+                val lang = w.decoder.model.language
+                if (old.isNotEmpty() && text == old) learned?.recordLiteralAcceptance(lang, text, prevText)
+                else learned?.recordWord(lang, text, prevText)
+            }
             resetTyping()
             val b = before()
             if (holds) heldAnchor = b else pickedAnchor = b
@@ -307,6 +423,7 @@ internal class KeyboardEngine(
             }
         }
         clearSpaces()
+        learnBoundaryToken(b)
         val w = word
         if (w != null && !symbols && canEndWord()) {
             val old = w.token; val lang = w.decoder.model.language
@@ -317,13 +434,26 @@ internal class KeyboardEngine(
                 val fix = w.finish(' ', point, grid)
                 if (fix != null && !feedback.blocked(lang, fix.original, fix.replacement) && replace(fix.original, fix.replacement + " ")) {
                     cancelChip()
+                    if (canLearn) {
+                        val prevText = TypingWord.previousWord(b.dropLast(fix.original.length)).takeIf { it.isNotEmpty() }
+                        learned?.recordWord(lang, fix.replacement, prevText)
+                    }
                     undo = Undo(lang, fix.original, fix.replacement)
                     if (expectedCaret >= 0) expectedCaret += fix.replacement.length + 1 - fix.original.length
                     w.reset(); afterSpace(now); return
                 }
             }
+            if (canLearn && old.isNotEmpty()) {
+                val prevText = TypingWord.previousWord(b.dropLast(old.length)).takeIf { it.isNotEmpty() }
+                learned?.recordWord(lang, old, prevText)
+            }
         }
         target.commit(" "); resetTyping(); afterSpace(now)
+    }
+    private fun learnBoundaryToken(beforeText: String) {
+        if (!canLearn) return
+        val tok = beforeText.takeLast(64).takeLastWhile { !it.isWhitespace() && it !in "([{\"'<,;:" }
+        if (LearnedModel.EMAIL_REGEX.matches(tok)) learned?.recordEmail(tok)
     }
     private fun afterSpace(now: Long) {
         val b = before()
@@ -345,16 +475,29 @@ internal class KeyboardEngine(
         val text = if (value.any { it in SpaceRules.JOINERS || it.isWhitespace() }) b else takeHeldSpace(b)
         clearSpaces()
         val w = word
+        if (mark) learnBoundaryToken(text)
         if (mark && w != null && !symbols && canEndWord()) {
             val swap = w.textReplacement(text)
             if (swap != null && replace(swap.original, swap.replacement + value)) { resetTyping(); showPredictions(before()); inputDone(); return }
             if (feedback.autocorrect && w.token.isNotEmpty() && endsWith(prefix + w.token)) {
                 val fix = w.finish(value[0])
                 if (fix != null && !feedback.blocked(w.decoder.model.language, fix.original, fix.replacement) &&
-                    replace(fix.original, fix.replacement + value)) { resetTyping(); showPredictions(before()); inputDone(); return }
+                    replace(fix.original, fix.replacement + value)) {
+                    if (canLearn) {
+                        val prevText = TypingWord.previousWord(text.dropLast(fix.original.length)).takeIf { it.isNotEmpty() }
+                        learned?.recordWord(w.decoder.model.language, fix.replacement, prevText)
+                    }
+                    resetTyping(); showPredictions(before()); inputDone(); return
+                }
+            }
+            if (canLearn && w.token.isNotEmpty()) {
+                val prevText = TypingWord.previousWord(text.dropLast(w.token.length)).takeIf { it.isNotEmpty() }
+                learned?.recordWord(w.decoder.model.language, w.token, prevText)
             }
         }
-        resetTyping(); target.commit(value); showPredictions(if (w != null) before() else null)
+        resetTyping(); target.commit(value)
+        val afterCommit = before()
+        if (!showEmailSuggestions(afterCommit)) showPredictions(if (w != null) afterCommit else null)
         inputDone()
     }
     fun delete() {
@@ -362,11 +505,24 @@ internal class KeyboardEngine(
         // Right after a pick held its space, delete takes that space back and deletes nothing.
         if (heldAnchor != null && heldAnchor == before()) { clearSpaces(); surface?.suggestions(emptyList()); return }
         clearSpaces()
+        val fs = flowState
+        flowState = null
+        if (fs != null) {
+            val full = (if (fs.leadingSpace) " " else "") + fs.word
+            if (endsWith(full) && target.deleteBefore(full.length)) {
+                surface?.suggestions(emptyList())
+                return
+            }
+        }
         val last = undo
         undo = null
         if (last != null && endsWith(last.replacement + " ") && replace(last.replacement + " ", last.original)) {
             feedback.undo(last.language, last.original, last.replacement)
             val typed = last.original.substringAfterLast(' ')
+            if (canLearn) {
+                val prevText = TypingWord.previousWord(before().dropLast(typed.length)).takeIf { it.isNotEmpty() }
+                learned?.recordLiteralAcceptance(last.language, typed, prevText)
+            }
             prefix = before().dropLast(typed.length).takeLast(40); word?.restored(typed, prefix)
             if (expectedCaret >= 0) expectedCaret += last.original.length - last.replacement.length - 1
             surface?.suggestions(listOf(Suggestion(typed, Suggestion.Kind.Typed))); return
@@ -382,11 +538,14 @@ internal class KeyboardEngine(
             if (!(if (cluster > 1) target.deleteBefore(cluster) else target.deleteCodePointsBefore(1))) target.sendKey(KeyEvent.KEYCODE_DEL)
             if (track) { w!!.pop(); if (expectedCaret >= 0) expectedCaret-- } else resetTyping()
         }
-        if (w != null && w.token.isNotEmpty()) showSuggestions(w) else surface?.suggestions(emptyList())
+        if (w != null && w.token.isNotEmpty()) showSuggestions(w)
+        else if (!showEmailSuggestions(before())) surface?.suggestions(emptyList())
     }
     fun enter() {
+        val b = before()
+        learnBoundaryToken(b)
         // A text replacement that ends the text goes in before the line break or the editor's action.
-        word?.takeIf { canEndWord() }?.textReplacement(before())?.let { replace(it.original, it.replacement) }
+        word?.takeIf { canEndWord() }?.textReplacement(b)?.let { replace(it.original, it.replacement) }
         resetTyping(); clearSpaces(); surface?.suggestions(emptyList())
         val info = editor
         if (info?.actionLabel != null && (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 &&
