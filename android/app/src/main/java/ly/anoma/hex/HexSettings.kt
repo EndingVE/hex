@@ -107,6 +107,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val customVocabulary = remember(revision) { speech.customVocabulary }
     var vocabularyDraft by remember { mutableStateOf(speech.vocabularyTerms.joinToString("\n")) }
     val aiRewrite = remember(revision) { speech.aiRewrite }
+    val aiPreset = remember(revision) { speech.aiPreset }
     val aiModel = remember(revision) { speech.aiModel }
     val aiCachedModels = remember(revision) { speech.aiCachedModels }
     val hasAiKey = remember(revision) { speech.hasApiKey() }
@@ -257,7 +258,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         Card {
                             Entry(
                                 "AI structuring",
-                                if (aiRewrite && hasAiKey) "OpenCode Go · $aiModel" else "Improve message structure with OpenCode Go",
+                                when {
+                                    aiRewrite && hasAiKey && style == Style.Verbatim -> "Paused (Verbatim) · $aiModel"
+                                    aiRewrite && hasAiKey -> "${aiPreset.label} · $aiModel"
+                                    else -> "Improve message structure with OpenCode Go"
+                                },
                                 if (aiRewrite && hasAiKey) "On  ›" else "›",
                                 { open(Page.AiStructuring) }
                             )
@@ -379,7 +384,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         Card {
                             Entry(
                                 if (aiRewrite && hasAiKey) "Speech stays on this device" else "Everything stays on this device",
-                                if (aiRewrite && hasAiKey) "Audio never leaves your phone. Optional AI structuring sends only dictated text to opencode.ai." else "Voice and typed text are never uploaded"
+                                if (aiRewrite && hasAiKey) "Audio never leaves your phone. Optional AI structuring sends only dictated text and a generic field category (like chat or email, never app names, surrounding text, or sensitive/password fields) to opencode.ai." else "Voice and typed text are never uploaded"
                             )
                             Rule(); Entry("Typing history", "Learned words and emails stay on this device only, never include passwords, and can be turned off or cleared in Keyboard settings", value = "")
                         }
@@ -453,6 +458,43 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             ) { enabled ->
                                 speech.aiRewrite = enabled
                                 if (enabled) OpenCodeGoRewriter.shared(context).resetCircuit()
+                            }
+                        }
+                        Card {
+                            Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 6.dp)) {
+                                Label("Preset", weight = FontWeight.Medium)
+                                Label("Choose how finished dictations are structured", size = 13, muted = true)
+                            }
+                            AiPreset.entries.forEachIndexed { i, preset ->
+                                if (i != 0) Rule()
+                                Entry(preset.label, preset.summary, if (preset == aiPreset) "✓" else "") {
+                                    speech.aiPreset = preset
+                                }
+                            }
+                        }
+                        Card {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column {
+                                    Label("Custom instructions (optional)", weight = FontWeight.Medium)
+                                    Label("Max ${AiConfig.MAX_CUSTOM_INSTRUCTIONS} characters", size = 13, muted = true)
+                                }
+                                Box(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (aiInstructionsDraft.isEmpty()) Label("e.g. concise Spanish, direct tone", size = 14, muted = true)
+                                    BasicTextField(
+                                        value = aiInstructionsDraft,
+                                        onValueChange = { input ->
+                                            val capped = input.take(AiConfig.MAX_CUSTOM_INSTRUCTIONS)
+                                            aiInstructionsDraft = capped
+                                            speech.aiInstructions = capped
+                                        },
+                                        maxLines = 3,
+                                        textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 14.sp),
+                                        cursorBrush = SolidColor(ink),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                         Card {
@@ -550,31 +592,6 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             }
                         }
                         Card {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Column {
-                                    Label("Custom instructions (optional)", weight = FontWeight.Medium)
-                                    Label("Max ${AiConfig.MAX_CUSTOM_INSTRUCTIONS} characters", size = 13, muted = true)
-                                }
-                                Box(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(horizontal = 12.dp, vertical = 10.dp)
-                                ) {
-                                    if (aiInstructionsDraft.isEmpty()) Label("e.g. concise Spanish, direct tone", size = 14, muted = true)
-                                    BasicTextField(
-                                        value = aiInstructionsDraft,
-                                        onValueChange = { input ->
-                                            val capped = input.take(AiConfig.MAX_CUSTOM_INSTRUCTIONS)
-                                            aiInstructionsDraft = capped
-                                            speech.aiInstructions = capped
-                                        },
-                                        maxLines = 3,
-                                        textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 14.sp),
-                                        cursorBrush = SolidColor(ink),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-                        }
-                        Card {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val canTest = !aiTesting && (hasAiKey || aiKeyDraft.isNotBlank())
                                 Box(
@@ -618,10 +635,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             }
                         }
                         Label(
-                            "Only dictated text is sent to opencode.ai over HTTPS when enabled. Audio, passwords, incognito fields, and Verbatim dictations stay on this device.",
+                            "Only dictated text and a generic field category (like chat or email, never app names, surrounding text, or sensitive/password fields) are sent to opencode.ai over HTTPS when enabled. Audio, passwords, incognito fields, and Verbatim dictations stay on this device.",
                             size = 13,
                             muted = true,
-                            lines = 4,
+                            lines = 5,
                         )
                     }
                     Page.Language, Page.Layout -> Card {

@@ -23,6 +23,7 @@ class DictationPostProcessorTest {
         lowercase: Boolean = false,
         endWithPeriod: Boolean = true,
         vocabulary: List<String> = emptyList(),
+        editorContext: AiEditorContext = AiEditorContext.General,
     ) = SpeechOptions(
         style = style,
         spoken = DictationLanguage.Spanish,
@@ -33,6 +34,7 @@ class DictationPostProcessorTest {
         vocabulary = vocabulary,
         aiRewrite = aiRewrite,
         allowCloudRewrite = allowCloudRewrite,
+        editorContext = editorContext,
     )
 
     @Test fun appliesVocabularyBeforeAndAfterRewriteAndHonorsDeterministicPostFlags() {
@@ -119,5 +121,26 @@ class DictationPostProcessorTest {
         assertEquals(0, fake.calls)
         assertFalse(structuringCalled)
         assertEquals("Hola mundo esto es una prueba.", incognito)
+    }
+
+    @Test fun singleLineRewriteCollapsesAccidentalNewlinesIntoSpaces() {
+        val fake = FakeRewriter { "Primera línea.\n\nSegunda línea." }
+        val out = DictationPostProcessor.process(
+            raw = "primera línea y también segunda línea por favor",
+            options = opts(editorContext = AiEditorContext.SingleLine),
+            rewriter = fake,
+            cancel = RewriteCancel(),
+        )
+        assertEquals("Primera línea. Segunda línea.", out)
+    }
+
+    @Test fun continuingPreservesCapitalOnMultilineAndListBlocksButNotMidSentenceText() {
+        assertEquals(
+            "First item.\nSecond item.",
+            SpokenText.continuing("First item.\nSecond item.", "and", "en"),
+        )
+        assertEquals("- Buy milk", SpokenText.continuing("- Buy milk", "and", "en"))
+        assertEquals("- [ ] Buy milk", SpokenText.continuing("- [ ] Buy milk", "and", "en"))
+        assertEquals("the plan", SpokenText.continuing("The plan", "and", "en"))
     }
 }

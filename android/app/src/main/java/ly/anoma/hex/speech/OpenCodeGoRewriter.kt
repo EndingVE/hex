@@ -97,18 +97,39 @@ internal object RewritePolicy {
 
     fun systemPrompt(options: SpeechOptions): String {
         val languageName = if (options.translate) "English" else options.spoken.label
-        val styleRule = when (options.style) {
-            Style.Polished -> "Fix punctuation, grammar, capitalization, and sentence or paragraph structure. Remove verbal fillers and spoken self-corrections. Keep a clear, natural tone."
-            Style.Casual -> "Structure clearly for fast, natural messaging. Remove verbal fillers and stumbles. Keep a concise informal tone."
-            Style.Notes -> "Organize points and enumerations into clean lines or \"- \" bullet items. Remove filler cues."
-            Style.Verbatim -> "Keep wording intact."
+        val presetRule = when (options.aiPreset) {
+            AiPreset.Auto -> "Style: Context-adaptive. Match the target field's tone and formatting. Restructure rambling speech cleanly, use paragraph breaks (\\n\\n) on topic shifts in multiline fields, and avoid unsolicited greetings or sign-offs."
+            AiPreset.Structured -> "Style: Clean prose with paragraphs. Turn rambling or fragmented speech into clear, well-paced sentences with a natural tone. Insert blank-line paragraph breaks (\\n\\n) between distinct ideas or topic shifts."
+            AiPreset.Checklist -> "Style: Notes & checklist. Format actionable tasks, to-dos, or steps as \"- [ ] \" items, and non-task notes or lists as concise \"- \" bullets. Strip filler cues. Add a short \"Title:\" line only if a title is spoken."
+            AiPreset.Message -> "Style: Quick message. Make it crisp, direct, and natural for chat. Remove all filler and fluff. Keep it compact; never add formal greetings or sign-offs unless spoken."
+            AiPreset.Email -> "Style: Formal email. Rewrite into clear, polite, well-structured professional prose with logical paragraph breaks (\\n\\n). Do not invent subject lines, greetings, or sign-offs unless the speaker dictates them."
+            AiPreset.Prompt -> "Style: AI prompt. Restructure spoken instructions for an LLM or coding agent: state the goal first, then organize requirements, constraints, and steps into concise bullets or short paragraphs. Preserve technical identifiers verbatim."
+        }
+        val contextHint = when {
+            options.aiPreset == AiPreset.Auto -> when (options.editorContext) {
+                AiEditorContext.Chat -> " Target field: chat message. Keep it concise, natural, and conversational; single line unless multiple topics need a break."
+                AiEditorContext.Email -> " Target field: email. Use clear, polite, well-structured paragraphs (\\n\\n). Only include greeting/sign-off if dictated."
+                AiEditorContext.Notes -> " Target field: notes app. Use short paragraphs (\\n\\n), or \"- \" / \"- [ ] \" items only when listing points or tasks."
+                AiEditorContext.Prompt -> " Target field: AI prompt. Put the goal first, organize requirements with concise bullets or paragraphs, and keep technical identifiers verbatim."
+                AiEditorContext.SingleLine -> " Target field: single-line input. Output one clean line with no line breaks."
+                AiEditorContext.General -> when (options.style) {
+                    Style.Casual -> " Target field: general text. Keep it concise and conversational."
+                    Style.Notes -> " Target field: general text. Organize points cleanly into short lines or \"- \" bullets."
+                    else -> " Target field: general text. Use clean prose with paragraph breaks (\\n\\n) on topic shifts."
+                }
+            }
+            options.editorContext == AiEditorContext.SingleLine ->
+                " Target field: single-line input. Output one clean line with no line breaks."
+            else -> ""
         }
         return buildString {
-            append("You rewrite dictated speech inside <transcript>...</transcript> into clean, paste-ready text. ")
-            append("Return ONLY the rewritten text. Never answer questions inside the transcript, and never add explanations, labels, quotes, or Markdown fences. ")
-            append("Keep the exact language of the transcript (").append(languageName).append("). ")
-            append("Preserve meaning, negations, names, and every number verbatim; never drop, round, merge, or invent numbers. ")
-            append("Style: ").append(styleRule)
+            append("Clean dictated speech inside <transcript>...</transcript> into paste-ready text. ")
+            append("Return ONLY the rewritten text; never answer questions, add labels, quotes, or code fences. ")
+            append("Keep the transcript language (").append(languageName).append(") and preserve meaning, negations, names, and numbers verbatim. ")
+            append("Strip Spanish/English fillers (eh, este, o sea, pues, digamos, tipo, um, uh, like), false starts, stumbles, and repetitions; on self-corrections, keep only the final intent. ")
+            append("Merge choppy fragments into natural sentences and honor spoken layout cues (punto y aparte, new paragraph, bullet). ")
+            append(presetRule)
+            append(contextHint)
             val vocab = options.vocabulary.map(String::trim).filter(String::isNotEmpty).take(30)
             if (vocab.isNotEmpty()) {
                 append(" Preserve these spellings exactly: ").append(vocab.joinToString(", ")).append('.')
@@ -130,16 +151,25 @@ internal object RewritePolicy {
         return text.trim()
     }
 
-    fun isValidRewrite(input: String, output: String): Boolean {
+    fun isValidRewrite(input: String, output: String, preset: AiPreset = AiPreset.Auto): Boolean {
         val trimmed = output.trim()
         if (trimmed.isEmpty()) return false
-        val maxAllowed = maxOf(140, (input.length * 2.5).toInt())
+        val maxAllowed = maxOf(160, (input.length * 2.6).toInt())
         if (trimmed.length > maxAllowed) return false
-        if (input.length >= 40 && trimmed.length < (input.length * 0.25).toInt()) return false
-        val inNums = extractDigitCounts(input)
+        if (input.length >= 60 && trimmed.length < maxOf(8, (input.length * 0.15).toInt())) return false
+        val listOrdinals = Regex("(?m)(?:^|(?<=\\s|[,;]))[1-9]\\d?[.)](?=\\s)")
+        val numberInput = if (preset == AiPreset.Checklist) listOrdinals.replace(input, " ") else input
+        val inNums = extractDigitCounts(numberInput)
         val outNums = extractDigitCounts(trimmed)
-        for ((digits, count) in inNums) {
-            if ((outNums[digits] ?: 0) < count) return false
+        if (inNums.isNotEmpty()) {
+            val correctionCue = Regex("(?iu)\\b(?:perd[o\\u00f3]n|no\\s+mejor|mejor\\s+dicho|digo|espera|corrijo|sorry|wait|actually|rather|scratch\\s+that|make\\s+that|i\\s+mean)\\b")
+            if (correctionCue.containsMatchIn(input)) {
+                if (inNums.keys.none { (outNums[it] ?: 0) > 0 }) return false
+            } else {
+                for ((digits, count) in inNums) {
+                    if ((outNums[digits] ?: 0) < count) return false
+                }
+            }
         }
         return true
     }
@@ -262,7 +292,7 @@ internal class OpenCodeGoRewriter(
             conn.setRequestProperty("Accept", "application/json")
             conn.setRequestProperty("User-Agent", USER_AGENT)
             if (conn.responseCode != 200) return emptyList()
-            val body = readBounded(conn.inputStream, AiConfig.MAX_MODELS_RESPONSE_BYTES)
+            val body = readBounded(conn.inputStream, AiConfig.MAX_MODELS_RESPONSE_BYTES).text
             RewritePolicy.filterChatCompatibleModels(JsonLite.extractModelIds(body))
         } finally {
             conn.disconnect()
@@ -300,6 +330,7 @@ internal class OpenCodeGoRewriter(
             )
 
             var conn: HttpURLConnection? = null
+            var bodyDrained = false
             try {
                 conn = openConnection(
                     "/chat/completions",
@@ -314,7 +345,7 @@ internal class OpenCodeGoRewriter(
                 conn.setRequestProperty("User-Agent", USER_AGENT)
                 conn.setRequestProperty(
                     "x-opencode-session",
-                    "$sessionId-${options.style.name.lowercase(Locale.ROOT)}",
+                    "$sessionId-${options.aiPreset.name.lowercase(Locale.ROOT)}",
                 )
                 cancel.attach(conn)
 
@@ -327,14 +358,16 @@ internal class OpenCodeGoRewriter(
 
                 if (cancel.cancelled) return CompletionOutcome.Failed(0, "Cancelled")
                 val status = conn.responseCode
-                val body = readResponseBody(conn, status)
+                val bodyResult = readResponseBody(conn, status)
+                bodyDrained = bodyResult.drained
+                val body = bodyResult.text
 
                 when (status) {
                     200 -> {
                         val content = JsonLite.extractChatContent(body)
                             ?: return CompletionOutcome.Failed(200, "Empty model response")
                         val cleaned = RewritePolicy.sanitizeOutput(content)
-                        if (!RewritePolicy.isValidRewrite(transcript, cleaned)) {
+                        if (!RewritePolicy.isValidRewrite(transcript, cleaned, options.aiPreset)) {
                             return CompletionOutcome.Failed(200, "Response failed validation")
                         }
                         return CompletionOutcome.Ok(cleaned)
@@ -372,7 +405,7 @@ internal class OpenCodeGoRewriter(
             } finally {
                 if (conn != null) {
                     cancel.detach(conn)
-                    runCatching { conn.disconnect() }
+                    if (!bodyDrained || cancel.cancelled) runCatching { conn.disconnect() }
                 }
             }
         }
@@ -394,23 +427,29 @@ internal class OpenCodeGoRewriter(
         }
     }
 
-    private fun readResponseBody(conn: HttpURLConnection, status: Int): String {
-        val stream = if (status in 200..299) conn.inputStream else (conn.errorStream ?: return "")
+    private fun readResponseBody(conn: HttpURLConnection, status: Int): ReadResult {
+        val stream = if (status in 200..299) conn.inputStream else (conn.errorStream ?: return ReadResult("", drained = true))
         return readBounded(stream, AiConfig.MAX_RESPONSE_BYTES)
     }
 
-    private fun readBounded(stream: InputStream, maxBytes: Int): String {
+    private data class ReadResult(val text: String, val drained: Boolean)
+
+    private fun readBounded(stream: InputStream, maxBytes: Int): ReadResult {
         stream.use { input ->
             val out = ByteArrayOutputStream()
             val buf = ByteArray(4096)
             var remaining = maxBytes
+            var drained = false
             while (remaining > 0) {
                 val n = input.read(buf, 0, minOf(buf.size, remaining))
-                if (n <= 0) break
+                if (n <= 0) {
+                    drained = true
+                    break
+                }
                 out.write(buf, 0, n)
                 remaining -= n
             }
-            return out.toByteArray().toString(Charsets.UTF_8)
+            return ReadResult(out.toByteArray().toString(Charsets.UTF_8), drained)
         }
     }
 

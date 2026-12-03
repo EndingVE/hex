@@ -23,10 +23,15 @@ internal object SpokenText {
         val trimmed = rewritten.trim()
         if (trimmed.isEmpty()) return ""
         val language = if (options.translate) "en" else options.spoken.code
-        val withPeriodRule = if (!options.endWithPeriod && options.style != Style.Verbatim) {
-            trimmed.split('\n').joinToString("\n", transform = ::droppingFinalFullStop)
+        val singleLine = if (options.editorContext == AiEditorContext.SingleLine) {
+            trimmed.replace(Regex("[ \\t]*[\\r\\n]+[ \\t]*"), " ").trim()
         } else {
             trimmed
+        }
+        val withPeriodRule = if (!options.endWithPeriod && options.style != Style.Verbatim) {
+            singleLine.split('\n').joinToString("\n", transform = ::droppingFinalFullStop)
+        } else {
+            singleLine
         }
         return FrenchSpacing.apply(finished(withPeriodRule, options), language)
     }
@@ -393,6 +398,7 @@ internal object SpokenText {
      * know its lowercase form (likely a name). German capitalizes nouns, so it keeps the case. */
     fun continuing(text: String, before: String?, language: String?,
                    isWord: (String) -> Boolean = { commonWord(it, language) }): String {
+        if ('\n' in text || text.startsWith("- ") || text.startsWith("- [ ] ")) return text
         if (startsSentence(before) || code(language) in setOf("de", "lb")) return text
         return continuingSentence(text, isWord)
     }

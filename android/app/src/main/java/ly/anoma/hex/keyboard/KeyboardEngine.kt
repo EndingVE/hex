@@ -7,6 +7,8 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import java.util.concurrent.Executor
+import ly.anoma.hex.speech.AiEditorContext
+import ly.anoma.hex.speech.EditorContextClassifier
 import ly.anoma.hex.speech.Spoken
 import ly.anoma.hex.speech.SpokenText
 import ly.anoma.hex.typing.FlowDecoder
@@ -57,6 +59,7 @@ internal class KeyboardEngine(
     private var ordinaryField = false
     private var emailField = false
     private var noPersonalizedLearning = false
+    private var sensitiveEditor = false
     private var prefix = ""
     private var expectedCaret = -1
     private data class Undo(val language: String, val original: String, val replacement: String)
@@ -82,9 +85,11 @@ internal class KeyboardEngine(
     private var lastPage: KeyboardPage? = null
     var secure = true
         private set
+    var editorContext: AiEditorContext = AiEditorContext.General
+        private set
     private val canLearn get() = !secure && !noPersonalizedLearning && feedback.learnFromTyping
-    private val canLearnPersonal get() = canLearn && !LearnedModel.isSensitiveEditor(editor)
-    val allowCloudRewrite get() = !secure && !noPersonalizedLearning
+    private val canLearnPersonal get() = canLearn && !sensitiveEditor
+    val allowCloudRewrite get() = !secure && !noPersonalizedLearning && !sensitiveEditor
     val flowAllowed get() = ordinaryField && !symbols && pad == null && feedback.glideTyping && !secure
 
     fun startInput(attribute: EditorInfo) {
@@ -100,6 +105,8 @@ internal class KeyboardEngine(
             else -> false
         }
         noPersonalizedLearning = (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        sensitiveEditor = LearnedModel.isSensitiveEditor(attribute)
+        editorContext = EditorContextClassifier.classify(attribute)
         emailField = kind == InputType.TYPE_CLASS_TEXT && !secure &&
             variation in setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
         // NO_PERSONALIZED_LEARNING stops recording only. Dictionary typing, autocorrect and reading

@@ -119,7 +119,7 @@ class HexKeyboard : InputMethodService() {
             return false
         }
         engine.clearForDictation()
-        dictating = preferences.options(nextEnglish, allowCloudRewrite = engine.allowCloudRewrite).also(capture::start)
+        dictating = preferences.options(nextEnglish, allowCloudRewrite = engine.allowCloudRewrite, editorContext = engine.editorContext).also(capture::start)
         nextEnglish = null
         return true
     }

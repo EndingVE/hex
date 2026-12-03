@@ -46,7 +46,9 @@ internal data class SpeechOptions(val style: Style, val spoken: DictationLanguag
                                    val aiRewrite: Boolean = false,
                                    val aiModel: String = AiConfig.DEFAULT_MODEL,
                                    val aiInstructions: String = "",
-                                   val allowCloudRewrite: Boolean = true)
+                                   val allowCloudRewrite: Boolean = true,
+                                   val aiPreset: AiPreset = AiPreset.Auto,
+                                   val editorContext: AiEditorContext = AiEditorContext.General)
 internal class SpeechPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
     private val keyStore: ApiKeyStore = AndroidApiKeyStore(context.applicationContext)
@@ -95,6 +97,9 @@ internal class SpeechPreferences(context: Context) {
     var aiRewrite: Boolean
         get() = prefs.getBoolean("aiRewrite", false)
         set(value) { prefs.edit().putBoolean("aiRewrite", value).apply() }
+    var aiPreset: AiPreset
+        get() = AiPreset.entries.firstOrNull { it.name == prefs.getString("aiPreset", null) } ?: AiPreset.Auto
+        set(value) { prefs.edit().putString("aiPreset", value.name).apply() }
     var aiModel: String
         get() = prefs.getString("aiModel", null)?.trim()?.takeIf { it.isNotEmpty() } ?: AiConfig.DEFAULT_MODEL
         set(value) {
@@ -128,7 +133,7 @@ internal class SpeechPreferences(context: Context) {
     fun hasApiKey(): Boolean = keyStore.hasKey()
     fun apiKeyPreview(): String? = keyStore.maskedPreview()
 
-    fun options(nextEnglish: Boolean?, allowCloudRewrite: Boolean = true) = SpeechOptions(
+    fun options(nextEnglish: Boolean?, allowCloudRewrite: Boolean = true, editorContext: AiEditorContext = AiEditorContext.General) = SpeechOptions(
         style, spoken, clean,
         translation && spoken == DictationLanguage.Spanish && (nextEnglish ?: true),
         lowercase, endWithPeriod, formatLists, spokenPunctuation,
@@ -137,5 +142,7 @@ internal class SpeechPreferences(context: Context) {
         aiModel,
         aiInstructions,
         allowCloudRewrite,
+        aiPreset,
+        editorContext,
     )
 }

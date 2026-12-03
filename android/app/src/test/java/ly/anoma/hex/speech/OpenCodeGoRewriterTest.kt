@@ -152,6 +152,8 @@ class OpenCodeGoRewriterTest {
         aiRewrite: Boolean = true,
         allowCloudRewrite: Boolean = true,
         model: String = "deepseek-v4.1-flash",
+        aiPreset: AiPreset = AiPreset.Auto,
+        editorContext: AiEditorContext = AiEditorContext.General,
     ) = SpeechOptions(
         style = style,
         spoken = DictationLanguage.Spanish,
@@ -160,6 +162,8 @@ class OpenCodeGoRewriterTest {
         aiRewrite = aiRewrite,
         aiModel = model,
         allowCloudRewrite = allowCloudRewrite,
+        aiPreset = aiPreset,
+        editorContext = editorContext,
     )
 
     @Test fun happyPathSendsExpectedHeadersPayloadAndReturnsStructuredText() {
@@ -187,11 +191,20 @@ class OpenCodeGoRewriterTest {
             assertEquals("POST", req.method)
             assertEquals("/chat/completions", req.path)
             assertEquals("Bearer sk-test-1234", req.headers["authorization"])
-            assertEquals("sess-42-polished", req.headers["x-opencode-session"])
+            assertEquals("sess-42-auto", req.headers["x-opencode-session"])
             val json = JsonLite.parse(req.body) as Map<*, *>
             assertEquals("deepseek-v4.1-flash", json["model"])
             assertEquals("low", json["reasoning_effort"])
             assertEquals(0.2, json["temperature"] as Double, 1e-9)
+
+            val checklist = rewriter.rewrite(
+                "hola carlos eh podemos reunirnos mañana a las 3",
+                options(aiPreset = AiPreset.Checklist),
+                RewriteCancel(),
+            )
+            assertEquals("Hola Carlos, ¿podemos reunirnos mañana a las 3?", checklist)
+            assertEquals(2, server.requests.size)
+            assertEquals("sess-42-checklist", server.requests[1].headers["x-opencode-session"])
         }
     }
 
@@ -364,6 +377,87 @@ class OpenCodeGoRewriterTest {
             assertTrue(fail is OpenCodeGoRewriter.ConnectionTestResult.Failure)
             assertFalse((fail as OpenCodeGoRewriter.ConnectionTestResult.Failure).message.contains("sk-secret-9999"))
         }
+    }
+
+    @Test fun systemPromptCoversEveryPresetAndStaysCompact() {
+        val expected = mapOf(
+            AiPreset.Auto to "Style: Context-adaptive. Match the target field's tone and formatting.",
+            AiPreset.Structured to "Style: Clean prose with paragraphs. Turn rambling or fragmented speech into clear, well-paced sentences",
+            AiPreset.Checklist to "Style: Notes & checklist. Format actionable tasks, to-dos, or steps as \"- [ ] \" items",
+            AiPreset.Message to "Style: Quick message. Make it crisp, direct, and natural for chat.",
+            AiPreset.Email to "Style: Formal email. Rewrite into clear, polite, well-structured professional prose",
+            AiPreset.Prompt to "Style: AI prompt. Restructure spoken instructions for an LLM or coding agent",
+        )
+        for ((preset, rule) in expected) {
+            val prompt = RewritePolicy.systemPrompt(options(aiPreset = preset))
+            assertTrue("$preset missing its rule", prompt.contains(rule))
+            if (preset in setOf(AiPreset.Auto, AiPreset.Structured, AiPreset.Email)) {
+                assertTrue("$preset missing literal paragraph-break notation", prompt.contains("(\\n\\n)"))
+            }
+            assertTrue("$preset missing base instructions", prompt.startsWith("Clean dictated speech inside <transcript>...</transcript> into paste-ready text."))
+            val words = prompt.trim().split(Regex("\\s+")).size
+            assertTrue("$preset prompt has $words words, expected at most 140", words <= 140)
+            assertFalse(prompt.contains("Preserve these spellings exactly"))
+            assertFalse(prompt.contains("Additional user formatting instructions"))
+        }
+    }
+
+    @Test fun systemPromptAutoUsesEditorContextAndGeneralStyleTieBreakers() {
+        assertTrue(RewritePolicy.systemPrompt(options(editorContext = AiEditorContext.Chat))
+            .contains(" Target field: chat message. Keep it concise, natural, and conversational"))
+        assertTrue(RewritePolicy.systemPrompt(options(editorContext = AiEditorContext.Email))
+            .contains(" Target field: email. Use clear, polite, well-structured paragraphs"))
+        assertTrue(RewritePolicy.systemPrompt(options(editorContext = AiEditorContext.Notes))
+            .contains(" Target field: notes app. Use short paragraphs"))
+        assertTrue(RewritePolicy.systemPrompt(options(editorContext = AiEditorContext.Prompt))
+            .contains(" Target field: AI prompt. Put the goal first"))
+        assertTrue(RewritePolicy.systemPrompt(options(editorContext = AiEditorContext.SingleLine))
+            .contains(" Target field: single-line input. Output one clean line with no line breaks."))
+        assertTrue(RewritePolicy.systemPrompt(options(style = Style.Casual))
+            .contains(" Target field: general text. Keep it concise and conversational."))
+        assertTrue(RewritePolicy.systemPrompt(options(style = Style.Notes))
+            .contains(" Target field: general text. Organize points cleanly into short lines or \"- \" bullets."))
+        assertTrue(RewritePolicy.systemPrompt(options(style = Style.Polished))
+            .contains(" Target field: general text. Use clean prose with paragraph breaks"))
+    }
+
+    @Test fun systemPromptSingleLineOverridesExplicitPresetButNotOtherContexts() {
+        val single = RewritePolicy.systemPrompt(options(aiPreset = AiPreset.Email, editorContext = AiEditorContext.SingleLine))
+        assertTrue(single.contains("Style: Formal email."))
+        assertTrue(single.contains(" Target field: single-line input. Output one clean line with no line breaks."))
+
+        val chat = RewritePolicy.systemPrompt(options(aiPreset = AiPreset.Email, editorContext = AiEditorContext.Chat))
+        assertTrue(chat.contains("Style: Formal email."))
+        assertFalse(chat.contains("Target field: chat message"))
+    }
+
+    @Test fun rewriteValidationAllowsHeavyCleanupCorrectedNumbersAndChecklistOrdinals() {
+        val fillerInput = "eh este o sea pues digamos tipo um uh like eh este o sea pues digamos tipo comprar pan leche huevos y cafe para la cena"
+        assertTrue(RewritePolicy.isValidRewrite(fillerInput, "Comprar pan, leche, huevos y café para la cena."))
+
+        assertTrue(RewritePolicy.isValidRewrite(
+            "nos vemos el 14, perdón, el 15",
+            "Nos vemos el 15.",
+        ))
+        assertFalse(RewritePolicy.isValidRewrite(
+            "nos vemos el 14, perdón, el 15",
+            "Nos vemos.",
+        ))
+        assertFalse(RewritePolicy.isValidRewrite(
+            "la cita es el 14 o el 15",
+            "La cita es el 15.",
+        ))
+
+        assertTrue(RewritePolicy.isValidRewrite(
+            "1. Pan, 2. Leche",
+            "- [ ] Pan\n- [ ] Leche",
+            AiPreset.Checklist,
+        ))
+        assertFalse(RewritePolicy.isValidRewrite(
+            "1. Comprar 5 manzanas",
+            "- [ ] Comprar manzanas",
+            AiPreset.Checklist,
+        ))
     }
 
     @Test fun rewritePolicyAndSanityGuardsEnforceSafetyRules() {

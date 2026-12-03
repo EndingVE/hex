@@ -106,6 +106,38 @@ class PersonalDataEngineTest {
         assertEquals(before, lm.personalTokenSuggestions("25", null))
     }
 
+    @Test fun cloudRewriteStopsInSensitivePasswordAndIncognitoEditors() {
+        val lm = LearnedModel(File(temp.root, "cloud.bin"))
+        val h = EmailSuggestionsTest.Harness(InputType.TYPE_CLASS_TEXT, lm)
+        assertTrue(h.engine.allowCloudRewrite)
+
+        h.engine.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hintText = "OTP code"
+        })
+        assertFalse("OTP hint must block cloud rewrite", h.engine.allowCloudRewrite)
+
+        h.engine.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hintText = "CVV"
+        })
+        assertFalse("CVV hint must block cloud rewrite", h.engine.allowCloudRewrite)
+
+        h.engine.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        })
+        assertFalse("password fields must block cloud rewrite", h.engine.allowCloudRewrite)
+
+        h.engine.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        })
+        assertFalse("incognito fields must block cloud rewrite", h.engine.allowCloudRewrite)
+
+        h.engine.startInput(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT })
+        assertTrue("ordinary fields may use cloud rewrite", h.engine.allowCloudRewrite)
+    }
+
     @Test fun letterAndSpaceTakeOneBeforeAndOneAfterSnapshotEach() {
         val lm = pinned()
         val h = EmailSuggestionsTest.Harness(InputType.TYPE_CLASS_TEXT, lm)

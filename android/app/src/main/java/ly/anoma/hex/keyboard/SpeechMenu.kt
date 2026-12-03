@@ -6,7 +6,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import ly.anoma.hex.R
+import ly.anoma.hex.speech.AiPreset
 import ly.anoma.hex.speech.DictationLanguage
+import ly.anoma.hex.speech.OpenCodeGoRewriter
 import ly.anoma.hex.speech.Style
 import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
@@ -17,7 +19,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
     private enum class Page(val title: Int) {
         Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
         NextDictation(R.string.keyboard_menu_next_dictation), Feedback(R.string.keyboard_menu_feedback),
-        Accents(R.string.keyboard_menu_accents),
+        Accents(R.string.keyboard_menu_accents), AiPreset(R.string.keyboard_menu_ai_preset),
     }
     private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private var page = Page.Home
@@ -50,8 +52,16 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
                     }
                 row(s(R.string.keyboard_menu_feedback), s(R.string.keyboard_menu_arrow)) { show(Page.Feedback) }
                 row(s(R.string.keyboard_menu_clean), onOff(prefs.clean)) { prefs.clean = !prefs.clean; home() }
-                if (prefs.hasApiKey())
-                    row(s(R.string.keyboard_menu_ai_structuring), onOff(prefs.aiRewrite)) { prefs.aiRewrite = !prefs.aiRewrite; home() }
+                if (prefs.hasApiKey()) {
+                    row(s(R.string.keyboard_menu_ai_structuring), onOff(prefs.aiRewrite)) {
+                        prefs.aiRewrite = !prefs.aiRewrite
+                        if (prefs.aiRewrite) OpenCodeGoRewriter.shared(ime).resetCircuit()
+                        home()
+                    }
+                    if (prefs.aiRewrite) {
+                        row(s(R.string.keyboard_menu_ai_preset), more(prefs.aiPreset.label)) { show(Page.AiPreset) }
+                    }
+                }
                 row(s(R.string.keyboard_menu_translate), onOff(prefs.translation)) {
                     prefs.translation = !prefs.translation; ime.nextEnglish = null; home()
                 }
@@ -75,6 +85,11 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
                 row(s(if (english) R.string.keyboard_paste_english else R.string.keyboard_paste_spoken),
                     if ((ime.nextEnglish ?: true) == english) chosen else "") {
                     ime.nextEnglish = english; close()
+                }
+            }
+            Page.AiPreset -> AiPreset.entries.forEach { value ->
+                row(value.label, if (prefs.aiPreset == value) chosen else "") {
+                    prefs.aiPreset = value; close()
                 }
             }
             Page.Accents -> Unit
