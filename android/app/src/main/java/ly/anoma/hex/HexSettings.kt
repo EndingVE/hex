@@ -272,6 +272,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                             Label("Delete", size = 13, weight = FontWeight.Medium,
                                                 mod = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
                                                     quickModel.removeQuickData(item.value)
+                                                    quickModel.flushAsync()
                                                     typing.quickDataChangedAt = System.currentTimeMillis()
                                                     quickEntries = quickModel.quickData()
                                                 }.padding(horizontal = 8.dp, vertical = 6.dp))
@@ -303,6 +304,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                             mod = Modifier.clip(RoundedCornerShape(9.dp)).background(colorResource(R.color.ink))
                                                 .clickable(enabled = quickValue.isNotBlank(), role = Role.Button) {
                                                     quickModel.putQuickData(quickLabel, quickValue)
+                                                    quickModel.flushAsync()
                                                     typing.quickDataChangedAt = System.currentTimeMillis()
                                                     quickEntries = quickModel.quickData()
                                                     quickValue = ""

@@ -49,7 +49,6 @@ class HexKeyboard : InputMethodService() {
     private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
         if (key == TypingPreferences.LEARNED_CLEARED_AT) learned.clear()
-        if (key == TypingPreferences.QUICK_DATA_CHANGED_AT) learned.loadAsync()
         if (key in ThemeSettings.KEYS) view?.post { refreshTheme() }
     }
     internal val previewAllowed get() = !engine.secure
@@ -141,6 +140,10 @@ class HexKeyboard : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) { leaveEditor(); super.onFinishInputView(finishingInput) }
     override fun onFinishInput() { leaveEditor(); super.onFinishInput() }
     override fun onWindowHidden() { leaveEditor(); super.onWindowHidden() }
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) capture.trimMemory()
+    }
     override fun onDestroy() {
         learned.flushAsync()
         getSharedPreferences("typing", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(typingChanged)

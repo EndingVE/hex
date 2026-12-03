@@ -20,4 +20,9 @@ class PerformanceCoresTest {
         assertEquals(4, PerformanceCores.choose(listOf(1_000_000L, 2_000_000L, 2_000_000L,
             2_000_000L, 2_000_000L, 2_000_000L, 2_000_000L, 2_000_000L), 8))
     }
+
+    @Test fun homogeneousCoresFallBackToAvailableProcessorsClamped() {
+        val uniform = List(8) { 2_000_000L }
+        assertEquals(4, PerformanceCores.choose(uniform, 8))
+    }
 }

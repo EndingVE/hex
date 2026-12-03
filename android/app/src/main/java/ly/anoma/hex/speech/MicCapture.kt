@@ -86,9 +86,9 @@ internal class MicCapture(
         closed = true
         cancel()
         cancelIdleUnload()
-        modelLifecycle.release()
         worker.shutdownNow()
-        modelWorker.shutdownNow()
+        submitModelWork { modelLifecycle.release() }
+        modelWorker.shutdown()
     }
 
     private fun submitModelWork(work: () -> Unit) {
@@ -176,8 +176,11 @@ internal class MicCapture(
             complete(ticket, "No speech heard")
             return
         }
-        val decodeCount = trimmed.last - trimmed.first + 1
-        val samples = if (trimmed.first == 0) pcm else pcm.copyOfRange(trimmed.first, trimmed.last + 1)
+        val rawCount = trimmed.last - trimmed.first + 1
+        val decodeCount = maxOf(rawCount, rate)
+        val samples = if (trimmed.first == 0 && rawCount == decodeCount) pcm else ShortArray(decodeCount).also {
+            pcm.copyInto(it, 0, trimmed.first, trimmed.last + 1)
+        }
         val options = ticket.options
         val raw = recognizer.decode(samples, decodeCount, options.spoken.code, options.translate,
             options.vocabulary.takeIf { it.isNotEmpty() }?.joinToString(", "), ticket.generation)

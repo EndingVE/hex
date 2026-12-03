@@ -185,9 +185,10 @@ private object KeyboardVibration {
             if (!observed) {
                 cached = runCatching { Settings.System.getInt(app.contentResolver, "keyboard_vibration_enabled", 1) }.getOrDefault(1)
                 runCatching {
-                    app.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true,
+                    val uri = Settings.System.getUriFor("keyboard_vibration_enabled")
+                    app.contentResolver.registerContentObserver(uri, false,
                         object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-                            override fun onChange(selfChange: Boolean) { cached = null; observed = false }
+                            override fun onChange(selfChange: Boolean) { cached = null }
                         })
                 }
                 observed = true

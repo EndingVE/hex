@@ -15,7 +15,8 @@ internal object PerformanceCores {
     internal fun choose(maxFrequencies: List<Long>, availableProcessors: Int): Int {
         if (maxFrequencies.isEmpty()) return availableProcessors.coerceIn(2, 4)
         val minimum = maxFrequencies.minOrNull() ?: return availableProcessors.coerceIn(2, 4)
-        return maxFrequencies.count { it > minimum }.coerceIn(2, 4)
+        val fast = maxFrequencies.count { it > minimum }
+        return (if (fast > 0) fast else availableProcessors).coerceIn(2, 4)
     }
 
     private fun readMaxFrequencies(): List<Long> = try {

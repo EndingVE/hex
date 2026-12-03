@@ -18,7 +18,7 @@ internal object AudioTrim {
                 val sample = pcm[i] / 32768.0
                 energy += sample * sample
             }
-            if (sqrt(energy / (end - offset)) > 0.005) {
+            if (sqrt(energy / (end - offset)) > 0.004) {
                 if (firstVoice < 0) firstVoice = offset
                 lastVoiceEnd = end
             }
@@ -28,12 +28,8 @@ internal object AudioTrim {
 
         val leadingPad = sampleRate * 150 / 1000
         val trailingPad = sampleRate * 200 / 1000
-        var start = (firstVoice - leadingPad).coerceAtLeast(0)
-        var end = minOf(lastVoiceEnd + trailingPad, pcm.size)
-        end = maxOf(end, start + sampleRate).coerceAtMost(pcm.size)
-        if (end - start < sampleRate) {
-            start = (start - (sampleRate - (end - start))).coerceAtLeast(0)
-        }
+        val start = (firstVoice - leadingPad).coerceAtLeast(0)
+        val end = minOf(lastVoiceEnd + trailingPad, available)
         return if (end > start) start until end else IntRange.EMPTY
     }
 }
