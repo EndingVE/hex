@@ -29,9 +29,11 @@ class AudioTrimTest {
     @Test fun returnsExactVoicedAndPadSubrangeWithinAvailableCount() {
         val rate = 16_000
         val pcm = pcm(4)
-        speak(pcm, rate, rate + rate / 4)
+        val window = rate * 20 / 1000
+        val voicedEnd = rate + window * 12
+        speak(pcm, rate, voicedEnd)
         val trimmed = AudioTrim.trim(pcm, pcm.size, rate)
-        assertEquals((rate - rate * 150 / 1000) until (rate + rate / 4 + rate * 200 / 1000), trimmed)
+        assertEquals((rate - rate * 150 / 1000) until (voicedEnd + rate * 200 / 1000), trimmed)
     }
 
     @Test fun neverReadsOrExtendsPastAvailableCount() {
