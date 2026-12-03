@@ -39,11 +39,21 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
     }
     fun back() { if (page == Page.Home) close() else home() }
 
-    private fun show(next: Page) {
-        page = next; title(s(next.title)); body.removeAllViews(); scrollTo(0, 0)
+    private fun show(next: Page, resetScroll: Boolean = true) {
+        page = next; title(s(next.title)); body.removeAllViews(); if (resetScroll) scrollTo(0, 0)
         when (next) {
             Page.Home -> {
                 row(s(R.string.keyboard_menu_style), more(prefs.style.name)) { show(Page.Style) }
+                if (prefs.hasApiKey()) {
+                    row(s(R.string.keyboard_menu_ai_structuring), onOff(prefs.aiRewrite)) {
+                        prefs.aiRewrite = !prefs.aiRewrite
+                        if (prefs.aiRewrite) OpenCodeGoRewriter.shared(ime).resetCircuit()
+                        show(Page.Home, resetScroll = false)
+                    }
+                    if (prefs.aiRewrite) {
+                        row(s(R.string.keyboard_menu_ai_preset), more(prefs.aiPreset.label)) { show(Page.AiPreset) }
+                    }
+                }
                 row(s(R.string.keyboard_menu_language), more(prefs.language?.label ?: s(R.string.keyboard_menu_automatic))) { show(Page.Language) }
                 if (prefs.translation && prefs.spoken == DictationLanguage.Spanish)
                     row(s(R.string.keyboard_menu_next_dictation),
@@ -51,27 +61,17 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
                         show(Page.NextDictation)
                     }
                 row(s(R.string.keyboard_menu_feedback), s(R.string.keyboard_menu_arrow)) { show(Page.Feedback) }
-                row(s(R.string.keyboard_menu_clean), onOff(prefs.clean)) { prefs.clean = !prefs.clean; home() }
-                if (prefs.hasApiKey()) {
-                    row(s(R.string.keyboard_menu_ai_structuring), onOff(prefs.aiRewrite)) {
-                        prefs.aiRewrite = !prefs.aiRewrite
-                        if (prefs.aiRewrite) OpenCodeGoRewriter.shared(ime).resetCircuit()
-                        home()
-                    }
-                    if (prefs.aiRewrite) {
-                        row(s(R.string.keyboard_menu_ai_preset), more(prefs.aiPreset.label)) { show(Page.AiPreset) }
-                    }
-                }
+                row(s(R.string.keyboard_menu_clean), onOff(prefs.clean)) { prefs.clean = !prefs.clean; show(Page.Home, resetScroll = false) }
                 row(s(R.string.keyboard_menu_translate), onOff(prefs.translation)) {
-                    prefs.translation = !prefs.translation; ime.nextEnglish = null; home()
+                    prefs.translation = !prefs.translation; ime.nextEnglish = null; show(Page.Home, resetScroll = false)
                 }
                 // The system's own switcher sits in the navigation bar; this reaches the next keyboard without it.
                 row(s(R.string.keyboard_next), "") { close(); ime.nextIme() }
             }
             Page.Feedback -> {
                 val f = ime.feedback
-                row(s(R.string.keyboard_menu_popups), onOff(f.popups)) { f.popups = !f.popups; show(next) }
-                row(s(R.string.keyboard_menu_haptics), onOff(f.haptics)) { f.haptics = !f.haptics; show(next) }
+                row(s(R.string.keyboard_menu_popups), onOff(f.popups)) { f.popups = !f.popups; show(next, resetScroll = false) }
+                row(s(R.string.keyboard_menu_haptics), onOff(f.haptics)) { f.haptics = !f.haptics; show(next, resetScroll = false) }
             }
             Page.Style -> Style.entries.forEach { value -> row(value.name, if (prefs.style == value) chosen else "") {
                 prefs.style = value; home()

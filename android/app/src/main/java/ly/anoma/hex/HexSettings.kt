@@ -68,9 +68,9 @@ import ly.anoma.hex.typing.TypingPreferences
 private enum class Page(val title: String) {
     Home("Hex"), Dictation("Dictation"), Keyboard("Keyboard"), Privacy("Privacy"), Experiments("Experiments"),
     Language("Dictation language"), Layout("Keyboard layout"), Styles("Style"), Theme("Theme"),
-    AiStructuring("AI structuring"), Policy("Privacy policy"), Licences("Open-source licences");
+    AiStructuring("AI structuring"), AiPresets("AI preset"), Policy("Privacy policy"), Licences("Open-source licences");
     val parent get() = when (this) {
-        Language, Styles, AiStructuring -> Dictation
+        Language, Styles, AiStructuring, AiPresets -> Dictation
         Layout, Theme -> Keyboard
         Policy, Licences -> Privacy
         else -> Home
@@ -266,6 +266,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 if (aiRewrite && hasAiKey) "On  ›" else "›",
                                 { open(Page.AiStructuring) }
                             )
+                            Rule()
+                            Entry("AI preset", aiPreset.summary, aiPreset.label, { open(Page.AiPresets) })
                         }
                     }
                     Page.Keyboard -> {
@@ -640,6 +642,15 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             muted = true,
                             lines = 5,
                         )
+                    }
+                    Page.AiPresets -> Card {
+                        AiPreset.entries.forEachIndexed { i, preset ->
+                            if (i != 0) Rule()
+                            Entry(preset.label, preset.summary, if (preset == aiPreset) "✓" else "") {
+                                speech.aiPreset = preset
+                                open(Page.Dictation)
+                            }
+                        }
                     }
                     Page.Language, Page.Layout -> Card {
                         val layout = page == Page.Layout
