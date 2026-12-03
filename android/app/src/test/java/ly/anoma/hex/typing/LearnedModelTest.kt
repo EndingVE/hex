@@ -86,4 +86,66 @@ class LearnedModelTest {
         val candidates = decoder.decode(grid, path)
         assertTrue("Expected Zorbex in ${candidates.map { it.text }}", candidates.any { it.text == "Zorbex" })
     }
+    @Test fun quickDataPersistsAndSurvivesClearingTypingHistory() {
+        val file = File(temp.root, "quick.bin")
+        val lm = LearnedModel(file)
+        lm.putQuickData("Cédula", "V-25678901")
+        lm.putQuickData("Correo", "stefano@anoma.ly")
+        lm.putQuickData("Cuenta", "01020552210000123456")
+        lm.recordWord("es", "finca")
+        lm.flush()
+
+        val reloaded = LearnedModel(file)
+        reloaded.loadSync()
+        assertEquals(3, reloaded.quickData().size)
+        assertTrue(reloaded.personalTokenSuggestions("25", null).contains("V-25678901"))
+        assertTrue(reloaded.personalTokenSuggestions("cor", null).contains("stefano@anoma.ly"))
+        assertTrue(reloaded.personalTokenSuggestions("", "cédula").contains("V-25678901"))
+        assertTrue(reloaded.personalTokenSuggestions("", "cuenta:").contains("01020552210000123456"))
+
+        reloaded.clear()
+        assertTrue(reloaded.quickData().isNotEmpty())
+        assertFalse(reloaded.isLearned("es", "finca"))
+        reloaded.removeQuickData("V-25678901")
+        assertFalse(reloaded.quickData().any { it.value == "V-25678901" })
+    }
+
+    @Test fun personalTokensPersistWithSessionPromotionAndSafety() {
+        val file = File(temp.root, "tokens.bin")
+        val lm = LearnedModel(file)
+        lm.recordPersonalToken("12.345.678", "one")
+        lm.recordPersonalToken("12.345.678", "one")
+        assertFalse(lm.personalTokenSuggestions("12", null).contains("12.345.678"))
+        lm.recordPersonalToken("12.345.678", "two")
+        assertTrue(lm.personalTokenSuggestions("12", null).contains("12.345.678"))
+        lm.flush()
+
+        val reloaded = LearnedModel(file)
+        reloaded.loadSync()
+        assertTrue(reloaded.personalTokenSuggestions("123", null).contains("12.345.678"))
+        assertTrue(reloaded.personalTokenSuggestions("", "documento").contains("12.345.678"))
+    }
+
+    @Test fun spatialDecoderReadsLearnedWordsOutsideTheBundledLexicon() {
+        val m = model("en")
+        val lm = LearnedModel(File(temp.root, "spatial.bin"))
+        repeat(3) { lm.recordWord("en", "Zorbex") }
+        val decoder = SpatialDecoder(m).apply { learned = lm }
+        val rows = KeyboardLetters.rows("en").take(3)
+        val columns = maxOf(rows[0].length, rows[1].length)
+        val pitchX = 100.0; val pitchY = 150.0
+        val centres = buildMap {
+            for ((r, letters) in rows.withIndex()) {
+                val first = (columns - letters.length) / 2.0
+                for ((i, c) in letters.withIndex()) put(c, KeyPoint((first + i + 0.5) * pitchX, (r + 0.5) * pitchY))
+            }
+        }
+        val grid = KeyGrid(centres, pitchX, pitchY)
+        // The text says zorbec, but the last tap landed squarely on x.
+        val taps = ("zorbe" + "x").map { val p = centres.getValue(it); decoder.score(grid, p.x, p.y) }
+        val decision = decoder.decide("zorbec", taps, previous = -1, swears = false)
+        assertTrue("Expected Zorbex in ${decision.readings.map { it.text }}",
+            decision.replace == "Zorbex" || decision.readings.any { it.text == "Zorbex" })
+    }
+
 }

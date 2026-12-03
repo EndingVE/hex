@@ -241,14 +241,17 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         else { shown[1] = slots.getOrNull(0); shown[0] = slots.getOrNull(1); shown[2] = slots.getOrNull(2) }
         offered = Array(3) { shown[it]?.text }
         var chip = -1
+        val needsWidth = shown.any { (it?.text?.length ?: 0) > 14 }
         for (i in 0..2) {
             val slot = shown[i]
             val s = slot?.text.orEmpty()
             val typed = slot?.kind == Suggestion.Kind.Typed
             val fix = slot?.kind == Suggestion.Kind.Fix
             if (fix) chip = i
+            this.words[i].ellipsize = if (s.length > 14) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
             this.words[i].text = if (typed) context.getString(R.string.keyboard_literal, s) else s
-            this.words[i].background = if (fix && !look.flat) shape(key, px(15f * fit.strip).toFloat()) else null
+            this.words[i].background = if (fix && !look.flat) fixChip() else null
+            slotViews[i].visibility = if (needsWidth && s.isEmpty()) GONE else VISIBLE
             // On the flat themes the middle word, the one a space or a tap puts in, is the active one.
             this.words[i].setTextColor(if (look.flat && i == 1 && !typed) look.active else ink)
             fixLines[i].visibility = if (look.flat && fix) VISIBLE else GONE
@@ -334,8 +337,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         val strip = motion.strip.coerceIn(0f, 1.08f)
         val shown = strip.coerceIn(0f, 1f)
         idleRow.alpha = 1f - shown
-        idleRow.visibility = if (shown >= 0.99f) INVISIBLE else VISIBLE
-        cancelKey.visibility = if (shown <= 0.01f) GONE else VISIBLE
+        val idleVisibility = if (shown >= 0.99f) INVISIBLE else VISIBLE
+        if (idleRow.visibility != idleVisibility) idleRow.visibility = idleVisibility
+        // GONE only at the ends of the cross-fade; while it moves the fixed strip layout does not thrash.
+        val cancelVisibility = if (shown <= 0.01f) GONE else VISIBLE
+        if (cancelKey.visibility != cancelVisibility) cancelKey.visibility = cancelVisibility
         cancelIcon.alpha = shown
         val grow = if (motion.reduced) 1f else 0.78f + 0.22f * strip
         cancelIcon.scaleX = grow; cancelIcon.scaleY = grow
@@ -359,7 +365,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         if (idle || !ValueAnimator.areAnimatorsEnabled()) return
         cancelKey.alpha = 0f
         reveal = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 240; interpolator = DecelerateInterpolator()
+            duration = 240; interpolator = KeyCap.DECELERATE
             addUpdateListener {
                 val f = it.animatedValue as Float
                 val w = well.width
@@ -378,6 +384,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
     private fun icon(res: Int) = GlyphImage(context, look.shadow).apply { setImageResource(res); imageTintList = ColorStateList.valueOf(ink) }
     private fun shape(fill: Int, radius: Float) = GradientDrawable().apply { setColor(fill); cornerRadius = radius }
+    private var pooledFixChip: GradientDrawable? = null
+    private fun fixChip(): GradientDrawable {
+        val radius = px(15f * fit.strip).toFloat()
+        return pooledFixChip?.takeIf { it.cornerRadius == radius }?.apply { setColor(key) }
+            ?: shape(key, radius).also { pooledFixChip = it }
+    }
     private fun pressable(fill: Int) = android.graphics.drawable.StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(look.pressed) })
         addState(intArrayOf(), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill) })

@@ -39,8 +39,45 @@ internal class DeleteSlide(private val target: KeyboardTextTarget, private val c
         /** The UTF-16 length of the last character of [before] as people see it (a grapheme cluster). */
         fun lastCharacter(before: String): Int {
             if (before.isEmpty()) return 0
-            val it = java.text.BreakIterator.getCharacterInstance().apply { setText(before) }
-            return before.length - it.preceding(before.length)
+            var start = 0
+            var end = nextClusterEnd(before, 0)
+            while (end < before.length) { start = end; end = nextClusterEnd(before, end) }
+            return end - start
+        }
+        /** UTF-16 offsets that end each visible character, in order. Covers surrogate pairs,
+         * combining marks, emoji modifiers and variation selectors, regional-indicator flags, and
+         * zero-width-joiner chains. Android and recent host JVMs disagree about newer emoji, so the
+         * keyboard uses this small deterministic subset of UAX #29. */
+        fun clusterEnds(text: String): IntArray {
+            val out = ArrayList<Int>()
+            var at = 0
+            while (at < text.length) { at = nextClusterEnd(text, at); out.add(at) }
+            return out.toIntArray()
+        }
+        private fun extend(cp: Int): Boolean {
+            val type = Character.getType(cp)
+            return cp in 0x1F3FB..0x1F3FF || cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF ||
+                type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() ||
+                type == Character.COMBINING_SPACING_MARK.toInt()
+        }
+        private fun nextClusterEnd(text: String, start: Int): Int {
+            var i = start
+            var cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (cp in 0x1F1E6..0x1F1FF && i < text.length && text.codePointAt(i) in 0x1F1E6..0x1F1FF)
+                i += Character.charCount(text.codePointAt(i))
+            while (i < text.length) {
+                cp = text.codePointAt(i)
+                if (extend(cp)) { i += Character.charCount(cp); continue }
+                if (cp == 0x200D && i + 1 < text.length) {
+                    i += 1
+                    val joined = text.codePointAt(i)
+                    i += Character.charCount(joined)
+                    continue
+                }
+                break
+            }
+            return i
         }
         /** Cumulative UTF-16 lengths of the last words of [before], nearest first. */
         fun wordLengths(before: String): IntArray {

@@ -495,6 +495,16 @@ class NeverSuggestTest {
         assertEquals("non è esagerato ", word("it").typed(it, "non e esagerato "))
         assertEquals("il vostro indirizzo è cambiato ", word("it").typed(it, "il vostro indirizzo e cambiato "))
         assertEquals("pane e burro ", word("it").typed(it, "pane e burro "))
+        val es = layout("es")
+        assertEquals("si llueve ", word("es").typed(es, "si llueve "))
+        assertEquals("tú vienes ", word("es").typed(es, "tu vienes "))
+        assertEquals("tu casa ", word("es").typed(es, "tu casa "))
+        assertEquals("él viene ", word("es").typed(es, "el viene "))
+        assertEquals("el libro ", word("es").typed(es, "el libro "))
+        assertEquals("ella está bien ", word("es").typed(es, "ella esta bien "))
+        assertEquals("esta noche ", word("es").typed(es, "esta noche "))
+        assertEquals("cómo está ", word("es").typed(es, "como esta "))
+        assertEquals("como siempre ", word("es").typed(es, "como siempre "))
     }
 
     // iOS #2244: a run no word reads may still be a missed space with a slip in the second word, or

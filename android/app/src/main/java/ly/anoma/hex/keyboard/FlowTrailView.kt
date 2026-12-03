@@ -17,7 +17,8 @@ internal class FlowTrailView(context: Context, private val look: KeyboardLook) :
     private data class TrailPoint(val x: Float, val y: Float, val timeMs: Long)
 
     private val density = resources.displayMetrics.density
-    private val points = ArrayList<TrailPoint>(64)
+    // A deque drops its oldest point in O(1); ArrayList.removeAt(0) copied the whole trail per frame.
+    private val points = java.util.ArrayDeque<TrailPoint>(64)
     private val path = Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -47,14 +48,14 @@ internal class FlowTrailView(context: Context, private val look: KeyboardLook) :
 
     fun addPoint(x: Float, y: Float, timeMs: Long = SystemClock.uptimeMillis()) {
         if (!active) return
-        val last = points.lastOrNull()
+        val last = points.peekLast()
         if (last != null) {
             val dx = x - last.x
             val dy = y - last.y
             if (dx * dx + dy * dy < 4f) return
         }
         points.add(TrailPoint(x, y, timeMs))
-        if (points.size > MAX_POINTS) points.removeAt(0)
+        if (points.size > MAX_POINTS) points.removeFirst()
         invalidate()
     }
 
@@ -78,10 +79,10 @@ internal class FlowTrailView(context: Context, private val look: KeyboardLook) :
         val reduced = !ValueAnimator.areAnimatorsEnabled()
         if (!reduced) {
             val cutoff = now - TRAIL_LIFE_MS
-            while (points.size > 1 && points.first().timeMs < cutoff) {
-                points.removeAt(0)
+            while (points.size > 1 && points.peekFirst().timeMs < cutoff) {
+                points.removeFirst()
             }
-            if (!active && points.size == 1 && points.first().timeMs < cutoff) {
+            if (!active && points.size == 1 && points.peekFirst().timeMs < cutoff) {
                 points.clear()
                 return
             }
@@ -98,10 +99,11 @@ internal class FlowTrailView(context: Context, private val look: KeyboardLook) :
         val baseAlpha = (Color.alpha(accent).coerceAtLeast(180))
 
         // Draw segmented quadratic curves so width & alpha taper smoothly from tail to finger.
-        val count = points.size
+        val ordered = points.toTypedArray()
+        val count = ordered.size
         for (i in 1 until count) {
-            val p0 = points[i - 1]
-            val p1 = points[i]
+            val p0 = ordered[i - 1]
+            val p1 = ordered[i]
             val frac = i.toFloat() / (count - 1).coerceAtLeast(1)
             val ageAlpha = if (reduced) 1f else (1f - (now - p1.timeMs).coerceAtLeast(0L).toFloat() / TRAIL_LIFE_MS).coerceIn(0f, 1f)
             val alpha = (baseAlpha * frac * ageAlpha).toInt().coerceIn(0, 255)
@@ -114,7 +116,7 @@ internal class FlowTrailView(context: Context, private val look: KeyboardLook) :
                 path.moveTo(p0.x, p0.y)
                 path.lineTo((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
             } else {
-                val prev = points[i - 2]
+                val prev = ordered[i - 2]
                 val mx0 = (prev.x + p0.x) * 0.5f
                 val my0 = (prev.y + p0.y) * 0.5f
                 val mx1 = (p0.x + p1.x) * 0.5f

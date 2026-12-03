@@ -20,6 +20,7 @@ internal class TypingWord(
     @Volatile var learned: LearnedModel? = null,
 ) {
     private val model = decoder.model
+    init { decoder.learned = learned }
     var token = ""
         private set
     private var previous = -1
@@ -121,10 +122,10 @@ internal class TypingWord(
         if (autocorrect && fix == null && model.language == "en") suggestOnly[lower]?.let { add(matchCase(token, it)) }
         // Your own word, completed once two letters match, before the dictionary's: a word you added is
         // likelier what you mean than a reading's runner-up ("zor" offers "Zorbex" beside the fix "or").
-        if (token.length >= 2) {
-            decoder.personal?.completions(token)?.firstOrNull()?.let { add(yours(it)) }
-            learned?.completions(model.language, token, 2)?.firstOrNull()?.let { add(it) }
-        }
+        val personalCompletions = if (token.length >= 2) decoder.personal?.completions(token).orEmpty() else emptyList()
+        val learnedCompletions = if (token.length >= 2) learned?.completions(model.language, token, 3).orEmpty() else emptyList()
+        personalCompletions.firstOrNull()?.let { add(yours(it)) }
+        learnedCompletions.firstOrNull()?.let { add(it) }
         val short = if (token.length <= 3) model.completionsAfter(lower, previous, suggestSwearWords).map { shown(model.text(it)) } else emptyList()
         if (fix == null) short.firstOrNull { s -> pool.none { it.equals(s, ignoreCase = true) } }?.let(::add)
         val readings = autocorrect && spatial && token.length >= 2 && !protected()
@@ -132,8 +133,8 @@ internal class TypingWord(
         if (readings && token.length >= 3) for (r in decision().readings) add(reading(r.text))
         for (s in short) add(s)
         // Your own words before the rest of the dictionary's (iOS lists UILexicon terms with them).
-        decoder.personal?.completions(token)?.forEach { add(yours(it)) }
-        learned?.completions(model.language, token, 3)?.forEach { add(it) }
+        personalCompletions.forEach { add(yours(it)) }
+        learnedCompletions.forEach { add(it) }
         for (w in model.completions(lower, suggestSwearWords, previous)) add(shown(model.text(w)))
         if (readings && token.length < 3) for (r in decision().readings) add(reading(r.text))
         if (pool.isEmpty()) return listOf(typed)
@@ -156,7 +157,7 @@ internal class TypingWord(
         if (taps.size == token.length) taps.removeAt(taps.lastIndex)
         token = token.dropLast(1); decision = null
     }
-    private fun decision() = decision ?: decoder.decide(token.lowercase(), taps, previous, suggestSwearWords).also { decision = it }
+    private fun decision() = decision ?: decoder.decide(token.lowercase(), taps, previous, suggestSwearWords, previousText).also { decision = it }
     // Your own words are always yours to offer, as iOS offers UILexicon terms.
     private fun blocked(spelling: String) = model.neverSuggest.blocks(spelling.lowercase(), suggestSwearWords, previous) &&
         decoder.personal?.owns(spelling) != true
@@ -211,7 +212,7 @@ internal class TypingWord(
         else matchCase(token, word)
     fun literalChip(suggestions: List<String>) = token.takeIf { it.isNotEmpty() && (suggestions.isEmpty() || blocked(it)) }
     private fun protected() = token.drop(1).any { it.isUpperCase() } ||
-        (model.language == "en" && token.lowercase() in shorthand)
+        (token.lowercase() in shorthand)
     private fun cased(s: String) = if (token.firstOrNull()?.isUpperCase() == true) s.replaceFirstChar { it.uppercase() } else s
     /** What space puts in place of the word alone, or null. */
     fun replacement(): String? {
@@ -225,7 +226,7 @@ internal class TypingWord(
         val lower = token.lowercase()
         val allCaps = token.length >= 2 && token.all { it.isUpperCase() }
         if (token.drop(1).any { it.isUpperCase() } && !allCaps) return null
-        if (model.language == "en" && lower in shorthand) return null
+        if (lower in shorthand) return null
         // A word the same letters spell with an apostrophe or an accent, or one that sounds alike,
         // chosen by the word before when it says so clearly ("yes id" -> "yes I'd", "the id" stays).
         if (!allCaps && '\'' !in token) ContextWords.choice(model, token, previousText, null, sentenceStart)
@@ -238,7 +239,10 @@ internal class TypingWord(
         if (allCaps || !spatial) return null
         // A name, day or place typed in lowercase takes its capital ("mary" -> "Mary"), and so does a
         // German noun ("haus" -> "Haus"), as the capitals list beside the model says.
-        val fix = decision().replace?.let { if (decoder.personal?.owns(it) == true) yours(it) else cased(it) } ?: return capitalised(token)
+        val fix = decision().replace?.let {
+            val shown = if (decoder.personal?.owns(it) == true) yours(it) else cased(it)
+            learned?.display(model.language, shown.lowercase())?.takeIf { d -> d.equals(shown, ignoreCase = true) } ?: shown
+        } ?: return capitalised(token)
         // A missed space after English "i" ("iwant") gives "I want", as "i" alone does.
         if (model.language == "en" && ' ' in fix) return fix.split(' ').joinToString(" ") { if (it == "i") "I" else it }
         // German's model is lowercase: a noun it corrects to takes its capital ("hsus" -> "Haus").
@@ -400,6 +404,6 @@ internal class TypingWord(
             "fr" to setOf("c", "d", "j", "l", "m", "n", "s", "t", "qu", "jusqu", "lorsqu", "puisqu", "quoiqu", "presqu"),
             "it" to setOf("c", "d", "l", "m", "n", "s", "t", "v", "un", "all", "dall", "dell", "nell", "sull", "coll",
                 "quest", "quell", "bell", "sant", "tutt", "nessun", "buon"))
-        fun boundary(c: Char?) = c == null || c.isWhitespace() || c in "([{“‘\",;!?"
+        fun boundary(c: Char?) = c == null || c.isWhitespace() || c in "([{“‘\",;!?:"
     }
 }

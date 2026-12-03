@@ -55,8 +55,12 @@ internal class KeyboardLook(
     }
 
     companion object {
+        private val bitmaps = android.util.LruCache<String, Bitmap>(3)
+        private fun decodeCached(path: String): Bitmap? = synchronized(bitmaps) {
+            bitmaps.get(path) ?: BitmapFactory.decodeFile(path)?.also { bitmaps.put(path, it) }
+        }
         fun load(context: Context, settings: ThemeSettings): KeyboardLook {
-            val bitmap = settings.image?.let { BitmapFactory.decodeFile(it) }
+            val bitmap = settings.image?.let(::decodeCached)
             // A picture that cannot be read leaves the neutral background, as if none were chosen.
             val palette = if (bitmap == null) ThemePalette.of(
                 settings.theme, settings.opacity, false, 0f,

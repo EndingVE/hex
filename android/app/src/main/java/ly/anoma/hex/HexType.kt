@@ -38,7 +38,12 @@ internal val hexTypography = Typography().run {
 
 // Android supplies missing script/emoji glyphs; all Hex-owned Latin labels use the same resource.
 internal fun TextView.useInter(weight: Int) {
-    typeface = resources.getFont(R.font.inter_variable)
+    typeface = TypefaceCache.inter(resources)
     fontVariationSettings = "'wght' $weight, 'opsz' 14"
     fontFeatureSettings = "tnum"
+}
+
+private object TypefaceCache {
+    private val faces = java.util.concurrent.ConcurrentHashMap<android.content.res.Resources, android.graphics.Typeface>()
+    fun inter(resources: android.content.res.Resources) = faces.getOrPut(resources) { resources.getFont(R.font.inter_variable) }
 }

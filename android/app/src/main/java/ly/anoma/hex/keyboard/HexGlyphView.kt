@@ -27,7 +27,8 @@ internal class HexGlyphView(context: Context, private val look: KeyboardLook, pr
     private val ring = RectF(12f - RING, 12f - RING, 12f + RING, 12f + RING)
     private val cradle = RectF(5.5f, 5f, 18.5f, 18f)
     private val tick = Path().apply { moveTo(5.2f, 12.6f); lineTo(10.3f, 17.6f); lineTo(19f, 7.4f) }
-    private val tickLength = PathMeasure(tick, false).length
+    private val tickMeasure = PathMeasure(tick, false)
+    private val tickLength = tickMeasure.length
     private val part = Path()
     private var press = 0f
     private var pressAnim: ValueAnimator? = null
@@ -37,7 +38,7 @@ internal class HexGlyphView(context: Context, private val look: KeyboardLook, pr
         pressAnim?.cancel()
         if (!ValueAnimator.areAnimatorsEnabled()) { press = target; invalidate(); return }
         pressAnim = ValueAnimator.ofFloat(press, target).apply {
-            duration = if (target > press) KeyCap.PRESS_MS else KeyCap.RELEASE_MS; interpolator = DecelerateInterpolator()
+            duration = if (target > press) KeyCap.PRESS_MS else KeyCap.RELEASE_MS; interpolator = KeyCap.DECELERATE
             addUpdateListener { press = it.animatedValue as Float; invalidate() }
             start()
         }
@@ -126,7 +127,7 @@ internal class HexGlyphView(context: Context, private val look: KeyboardLook, pr
             line.color = tint(look.active, if (drawing) 1f else c)
             line.strokeWidth = STROKE * 1.1f
             if (!drawing || c >= 0.999f) canvas.drawPath(tick, line)
-            else { part.rewind(); PathMeasure(tick, false).getSegment(0f, tickLength * c, part, true); canvas.drawPath(part, line) }
+            else { part.rewind(); tickMeasure.getSegment(0f, tickLength * c, part, true); canvas.drawPath(part, line) }
         }
     }
 

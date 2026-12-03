@@ -30,6 +30,8 @@ internal class KeyGrid(val centres: Map<Char, KeyPoint>, val pitchX: Double, val
 internal class SpatialDecoder(val model: TypingModel) {
     /** Your own words (`PersonalWords`), read beside the model's; null or empty without any. */
     @Volatile var personal: PersonalWords? = null
+    /** Words typed often enough on this device, read beside the model's. */
+    @Volatile var learned: LearnedModel? = null
     /** `spaceCost`: what reading this tap as a space the finger missed costs when it landed on
      * the bottom row's upper half, or infinity (`spaceTapCost`). */
     class Tap(val cost: DoubleArray, val choices: IntArray, val belowLetters: Boolean, val missedSpaceCost: Double,
@@ -186,14 +188,15 @@ internal class SpatialDecoder(val model: TypingModel) {
         return found.map { Found(it.key, it.value) }
     }
 
-    fun decide(typed: String, taps: List<Tap>, previous: Int, swears: Boolean): Decision {
+    fun decide(typed: String, taps: List<Tap>, previous: Int, swears: Boolean, previousText: String? = null): Decision {
         val none = Decision(null, emptyList())
         if (typed.length !in 2..32 || taps.size != typed.length || model.neverSuggest.blocks(typed, swears, previous) ||
             typed.any { model.code(it) == 0 || it == '\'' }) return none
         val literal = model.index(typed)
         val personal = personal?.takeIf { it.size > 0 }
         val yours = personal?.index(typed) ?: -1
-        val knownLiteral = literal >= 0 || model.known(typed) || yours >= 0
+        val learnedTyped = learned?.isLearned(model.language, typed) == true
+        val knownLiteral = literal >= 0 || model.known(typed) || yours >= 0 || learnedTyped
         // A rare word the books use, outside the model: what it costs by its count, not a known word's.
         val listed = if (literal < 0 && yours < 0) model.validCost(typed) else null
         var lm = when {
@@ -202,15 +205,34 @@ internal class SpatialDecoder(val model: TypingModel) {
             knownLiteral -> 15.0
             else -> 22.0
         }
-        // One of your own words scores as a moderately common one (about the 10,000th).
-        if (yours >= 0) lm = minOf(lm, USER_WORD_COST)
+        fun learnedBonus(text: String) = (learned?.unigramBonus(model.language, text) ?: 0.0) +
+            (learned?.bigramBonus(model.language, previousText, text) ?: 0.0)
+        // One of your own words scores as a moderately common one (about the 10,000th); words typed
+        // often on this device score at least there, improved by their learned frequency and context.
+        if (yours >= 0 || learnedTyped) lm = minOf(lm, USER_WORD_COST - learnedBonus(typed))
         var cost = lmWeight * lm
         for (i in taps.indices) cost += taps[i].cost[model.code(typed[i])]
         if (!cost.isFinite()) return none
         val readings = ArrayList<Reading>()
         // iOS applies the language score only to the five best spatial readings.
-        for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous).sortedWith(spatialOrder).take(5)) if (w != literal)
-            readings.add(Reading(model.text(w), spatial + lmWeight * model.languageCost(previous, w), model.frequencyCost(w)))
+        for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous).sortedWith(spatialOrder).take(5)) if (w != literal) {
+            val text = model.text(w)
+            readings.add(Reading(text, spatial + lmWeight * (model.languageCost(previous, w) -
+                learnedBonus(text)), model.frequencyCost(w)))
+        }
+        // A learned spelling absent from the bundled lexicon can still be what the taps meant. Its
+        // letters must match the taps exactly; frequency on this device supplies its language score.
+        learned?.allWords(model.language).orEmpty().asSequence()
+            .filter { (w, _) -> w.length == typed.length && !w.equals(typed, ignoreCase = true) && w.all { model.code(it.lowercaseChar()) != 0 } }
+            .sortedByDescending { it.second }.take(12).forEach { (w, count) ->
+                var spatial = 0.0
+                for (i in w.indices) spatial += taps[i].cost[model.code(w[i].lowercaseChar())]
+                if (spatial.isFinite()) {
+                    val bonus = learnedBonus(w)
+                    val language = USER_WORD_COST - bonus
+                    readings.add(Reading(w, spatial + lmWeight * language, (USER_WORD_COST * 8 - count).toInt().coerceAtLeast(1)))
+                }
+            }
         if (personal != null) for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous, personal).sortedWith(spatialOrder).take(3))
             if (w != yours) readings.add(Reading(personal.text(w), spatial + lmWeight * USER_WORD_COST, (USER_WORD_COST * 8).toInt()))
         if (taps.size >= 3) {

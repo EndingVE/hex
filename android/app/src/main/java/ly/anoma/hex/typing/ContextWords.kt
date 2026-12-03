@@ -17,6 +17,11 @@ internal object ContextWords {
             listOf("sur", "sûr")),
         "it" to listOf(listOf("e", "è"), listOf("la", "là"), listOf("li", "lì"), listOf("da", "dà"), listOf("ne", "né"),
             listOf("se", "sé")),
+        "es" to listOf(
+            listOf("si", "sí"), listOf("tu", "tú"), listOf("el", "él"), listOf("mi", "mí"),
+            listOf("se", "sé"), listOf("te", "té"), listOf("mas", "más"), listOf("esta", "está"),
+            listOf("como", "cómo"),
+        ),
     )
     private val groupOf = groups.mapValues { (_, list) -> list.flatMap { group -> group.map { it.lowercase() to group } }.toMap() }
     // The pairs barely spell contractions (the books split "I'd" into "I" and "'d"), so a
@@ -62,11 +67,42 @@ internal object ContextWords {
         return if (expanded != null && startsSentence) best - SENTENCE_START else best
     }
 
+    // Spanish's accent pairs carry grammar more reliably than a small bigram corpus does. These
+    // rules only fire in constructions that are not meaningfully ambiguous; everything else still
+    // falls through to the pair-cost choice below.
+    private val spanishSecondPerson = setOf("vienes", "tienes", "estas", "estás", "eres", "vas", "haces", "puedes",
+        "quieres", "sabes", "dices", "hablas", "llegas", "entras", "miras", "comes", "bebes", "escribes")
+    private val spanishThirdPersonVerbs = setOf("viene", "está", "esta", "es", "va", "tiene", "hace", "dijo", "dice",
+        "habla", "puede", "quiere", "sabe", "llega", "entra", "mira", "come", "bebe", "escribe", "vive", "trabaja")
+    private val spanishAffirmationVerbs = setOf("dijo", "dice", "dijeron", "dicen", "afirmó", "afirma", "respondió",
+        "responde", "contestó", "contesta", "asintió", "confirmó", "confirma")
+    private val spanishPredicateWords = setOf("bien", "mal", "mejor", "peor", "aquí", "ahí", "alli", "allí", "lista", "listo",
+        "cansada", "cansado", "contenta", "contento", "en", "con", "sin", "muy", "tan", "ya", "todavia", "todavía")
+    private val spanishQuestionFollowers = setOf("estas", "estás", "esta", "está", "es", "va", "vas", "se", "te", "me",
+        "funciona", "ser", "hacer", "hago", "haces", "puedo", "quieres")
+    private fun spanishChoice(lower: String, previous: String?, next: String?): String? = when (lower) {
+        "si" -> if (previous in spanishAffirmationVerbs) "sí" else null
+        "tu" -> if (next in spanishSecondPerson) "tú" else null
+        "el" -> if (next in spanishThirdPersonVerbs) "él" else null
+        "mi" -> if (previous in setOf("a", "de", "para", "por", "con", "sin", "sobre", "según", "hacia")) "mí" else null
+        "se" -> if (previous == "yo") "sé" else null
+        "te" -> if (previous in setOf("un", "el", "este", "ese", "mi", "tu", "su") || next in setOf("caliente", "verde", "negro", "rojo")) "té" else null
+        "mas" -> if (next != null) "más" else null
+        "esta" -> if (previous in setOf("cómo", "como") || next in spanishPredicateWords || (previous in setOf("él", "ella", "usted") && next !in setOf("casa", "noche", "mañana", "semana", "vez", "ciudad", "mujer", "persona"))) "está" else null
+        "como" -> if (next in spanishQuestionFollowers || previous in setOf("preguntó", "pregunta", "preguntas", "sé")) "cómo" else null
+        else -> null
+    }
+
     /** The word of `word`'s group the words around it make clearly likelier, cased as `word`, or
      * null to keep it. `previous` and `next` are lowercase, null when unknown. */
     fun choice(model: TypingModel, word: String, previous: String?, next: String?, startsSentence: Boolean): String? {
         val lower = word.lowercase()
         val group = groupOf[model.language]?.get(lower) ?: return null
+        if (model.language == "es") {
+            spanishChoice(lower, previous?.lowercase(), next?.lowercase())?.let { chosen ->
+                return if (word.first().isUpperCase()) chosen.replaceFirstChar { it.uppercase() } else chosen
+            }
+        }
         val own = cost(model, word, previous, next, startsSentence)
         var best: String? = null
         var bestCost = Double.POSITIVE_INFINITY

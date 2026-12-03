@@ -131,6 +131,11 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
      * TypingDecoderModel.completions(of:after:), #2125). Walks only the prefix's range and the previous
      * word's pair row, which share their sort order. */
     fun completionsAfter(prefix: String, previous: Int, swears: Boolean): IntArray {
+        if (prefix.length != 1) return completionsAfterUncached(prefix, previous, swears)
+        val key = Prefix(prefix, swears, neverSuggest.restrictedContext(previous))
+        return completionAfterCache.getOrPut(key) { completionsAfterUncached(prefix, previous, swears) }
+    }
+    private fun completionsAfterUncached(prefix: String, previous: Int, swears: Boolean): IntArray {
         if (prefix.length !in 1..3) return IntArray(0)
         val r = range(prefix)
         if (r == 0L) return IntArray(0)
@@ -246,6 +251,9 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
     private val prefixCache = object : LinkedHashMap<Prefix, IntArray>(96, 0.75f, true) {
         override fun removeEldestEntry(eldest: Map.Entry<Prefix, IntArray>?) = size > 96
     }
+    private val completionAfterCache = object : LinkedHashMap<Prefix, IntArray>(96, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<Prefix, IntArray>?) = size > 96
+    }
     fun completions(prefix: String, swears: Boolean, previous: Int): IntArray {
         val key = Prefix(prefix, swears, neverSuggest.restrictedContext(previous))
         return prefixCache.getOrPut(key) { rankCompletions(key) }
@@ -278,7 +286,10 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
             require(capitals == null || capitals.get(capitals.limit() - 1) == 10.toByte())
             return TypingModel(model, language, valid, list, capitals?.let(::Capitals))
         }
-        fun asset(assets: AssetManager, language: String): TypingModel {
+        private val assetCache = java.util.concurrent.ConcurrentHashMap<String, TypingModel>()
+        fun asset(assets: AssetManager, language: String): TypingModel =
+            assetCache.getOrPut(language) { loadAsset(assets, language) }
+        private fun loadAsset(assets: AssetManager, language: String): TypingModel {
             fun read(name: String) = assets.openFd("typing/" + name).use { fd ->
                 FileInputStream(fd.fileDescriptor).use { mapped(it.channel, fd.startOffset, fd.declaredLength) }
             }

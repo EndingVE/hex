@@ -1,7 +1,6 @@
 package ly.anoma.hex.keyboard
 
 import android.view.KeyEvent
-import java.text.BreakIterator
 import kotlin.math.abs
 import kotlin.math.sign
 
@@ -74,16 +73,10 @@ internal class CursorSlide(private val target: KeyboardTextTarget, private val s
         /** UTF-16 distances from the cursor to each character boundary, nearest first. */
         fun boundaries(text: String, backwards: Boolean): IntArray {
             if (text.isEmpty()) return IntArray(0)
-            val it = BreakIterator.getCharacterInstance().apply { setText(text) }
-            val out = ArrayList<Int>()
-            if (backwards) {
-                var p = it.last()
-                while (true) { p = it.previous(); if (p == BreakIterator.DONE) break; out.add(text.length - p) }
-            } else {
-                var p = it.first()
-                while (true) { p = it.next(); if (p == BreakIterator.DONE) break; out.add(p) }
-            }
-            return out.toIntArray()
+            val ends = DeleteSlide.clusterEnds(text)
+            if (!backwards) return ends
+            val starts = intArrayOf(0) + ends.copyOfRange(0, ends.size - 1)
+            return starts.map { text.length - it }.sorted().toIntArray()
         }
     }
 }

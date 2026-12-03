@@ -89,7 +89,7 @@ internal class KeyCap(context: Context, fill: Int, description: String, private 
             g.scaleX = scale; g.scaleY = scale
             when (g) {
                 is TextView -> g.setTextColor(colour)
-                is ImageView -> g.imageTintList = ColorStateList.valueOf(colour)
+                is ImageView -> g.setColorFilter(colour)
                 else -> g.setBackgroundColor(colour)
             }
         }
@@ -100,7 +100,7 @@ internal class KeyCap(context: Context, fill: Int, description: String, private 
         animator?.cancel()
         if (!ValueAnimator.areAnimatorsEnabled()) { progress = target; paint(); return }
         animator = ValueAnimator.ofFloat(progress, target).apply {
-            duration = if (target > progress) PRESS_MS else RELEASE_MS; interpolator = DecelerateInterpolator()
+            duration = if (target > progress) PRESS_MS else RELEASE_MS; interpolator = DECELERATE
             addUpdateListener { progress = it.animatedValue as Float; paint() }
             start()
         }
@@ -158,6 +158,7 @@ internal class KeyCap(context: Context, fill: Int, description: String, private 
     override fun getAccessibilityClassName() = "android.widget.Button"
 
     companion object {
+        val DECELERATE = DecelerateInterpolator()
         const val PRESS_SCALE = 0.1f
         const val PRESS_MS = 120L
         const val RELEASE_MS = 150L
@@ -171,8 +172,30 @@ internal class KeyCap(context: Context, fill: Int, description: String, private 
 }
 
 /** Hex's Haptics setting and the system's Keyboard vibration both on. */
-internal fun vibrates(context: Context, haptics: Boolean) =
-    haptics && Settings.System.getInt(context.contentResolver, "keyboard_vibration_enabled", 1) != 0
+internal fun vibrates(context: Context, haptics: Boolean) = haptics && KeyboardVibration.enabled(context)
+
+/** The system's keyboard-vibration setting, read once and refreshed by one content observer instead
+ * of a Binder IPC on every key down/up. */
+private object KeyboardVibration {
+    @Volatile private var cached: Int? = null
+    @Volatile private var observed = false
+    fun enabled(context: Context): Boolean {
+        val app = context.applicationContext
+        if (!observed) synchronized(this) {
+            if (!observed) {
+                cached = runCatching { Settings.System.getInt(app.contentResolver, "keyboard_vibration_enabled", 1) }.getOrDefault(1)
+                runCatching {
+                    app.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true,
+                        object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                            override fun onChange(selfChange: Boolean) { cached = null; observed = false }
+                        })
+                }
+                observed = true
+            }
+        }
+        return (cached ?: runCatching { Settings.System.getInt(app.contentResolver, "keyboard_vibration_enabled", 1) }.getOrDefault(1).also { cached = it }) != 0
+    }
+}
 
 /** Builds keys with the keyboard's look and haptics setting. */
 internal class KeyCaps(private val context: Context, val look: KeyboardLook, private val haptics: () -> Boolean) {

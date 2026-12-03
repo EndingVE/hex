@@ -49,7 +49,7 @@ internal class ThemeSettings(private val store: SettingsStore, private val exist
     fun palette() = ThemePalette.of(theme, opacity, image != null, imageLuma, highContrast, glyphColor(theme), accentColor(theme))
 
     val signature get() = listOf(
-        theme.id, opacity, image.orEmpty(), imageLuma, height, highContrast,
+        theme.id, opacity, store[IMAGE].orEmpty(), imageLuma, height, highContrast,
         glyphColor(theme)?.let(HexColor::format).orEmpty(),
         accentColor(theme)?.let(HexColor::format).orEmpty()
     ).joinToString("|")

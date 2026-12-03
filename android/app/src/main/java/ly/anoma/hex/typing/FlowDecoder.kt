@@ -189,7 +189,7 @@ internal class FlowDecoder(
             if (w.length >= 2 && baseOfChar(w.first()) in startKeySet && baseOfChar(w.last()) in endKeys) {
                 val bonus = minOf(4.5, 0.7 * kotlin.math.ln(1.0 + count))
                 val lm = (USER_LM_COST - bonus).coerceAtLeast(1.5)
-                val existing = rawFound[w.lowercase()]
+                val existing = rawFound[w]
                 if (existing == null || lm < existing.lmCost) {
                     rawFound[w] = RawCandidate(w, lm, isUser = true)
                 }

@@ -20,6 +20,10 @@ internal class LetterFeedback(private val host: ViewGroup, private val look: Key
         if (border) setStroke(dp(1), look.panelEdge)
     }
     private var panel: LinearLayout? = null
+    // The one-letter popup shown on nearly every tap is reused; only a held key's multi-cell panel
+    // is built for its shape.
+    private var singlePanel: LinearLayout? = null
+    private var singleLabel: TextView? = null
     // While a held key's list is open the keys behind it fade, as Gboard's do, so the list's edges never
     // sit against half a key.
     private val scrim = View(context).apply {
@@ -66,12 +70,29 @@ internal class LetterFeedback(private val host: ViewGroup, private val look: Key
         left = (r.centerX() - pad - cell * index - cell / 2).coerceIn(edge, host.width - w - edge)
         val y = (r.top - h - dp(2)).coerceAtLeast(0)
         bottom = y + h
-        val bar = LinearLayout(context).apply {
+        val simple = !hold && rows.size == 1 && rows[0].size == 1
+        val bar = if (simple) {
+            singlePanel ?: LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = face(look.panel, 10, true)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                val label = TextView(context).apply {
+                    gravity = Gravity.CENTER; setTextColor(look.panelInk)
+                    useInter(if (look.flat) 400 else 500); includeFontPadding = false
+                }
+                singleLabel = label
+                addView(label, LinearLayout.LayoutParams(-1, -1))
+                singlePanel = this
+            }
+        } else LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = face(look.panel, 10, true); setPadding(pad, pad, pad, pad)
+            background = face(look.panel, 10, true)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
+        bar.setPadding(pad, pad, pad, pad)
+        if (simple) singleLabel?.apply {
+            text = rows[0][0]; textSize = 27f * glyph; setTextColor(look.panelInk)
+        } else for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
             for (s in line) addView(TextView(context).apply {
                 text = s; gravity = Gravity.CENTER; setTextColor(look.panelInk)
                 useInter(if (look.flat) 400 else 500); textSize = (if (hold) 21f else 27f) * glyph; includeFontPadding = false
@@ -92,6 +113,10 @@ internal class LetterFeedback(private val host: ViewGroup, private val look: Key
     }
     private fun highlight() {
         val bar = panel ?: return
+        if (bar === singlePanel) {
+            singleLabel?.setTextColor(look.panelInk)
+            return
+        }
         for ((r, line) in rows.withIndex()) {
             val cells = bar.getChildAt(rows.lastIndex - r) as LinearLayout
             for (i in line.indices) {

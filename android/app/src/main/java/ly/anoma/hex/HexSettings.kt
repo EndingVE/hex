@@ -115,6 +115,15 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val haptics = remember(revision) { typing.haptics }
     var confirmClearLearned by remember { mutableStateOf(false) }
     var clearedNotice by remember { mutableStateOf(false) }
+    val quickModel = remember { LearnedModel.shared(context) }
+    var quickOpen by rememberSaveable { mutableStateOf(false) }
+    var quickEntries by remember { mutableStateOf(emptyList<LearnedModel.QuickData>()) }
+    var quickLabel by rememberSaveable { mutableStateOf("Cédula") }
+    var quickValue by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) { quickModel.loadSync() }
+        quickEntries = quickModel.quickData()
+    }
     val themeChoice = remember(revision) { typing.theme.theme }
     val themeOpacity = remember(revision) { typing.theme.opacity }
     val themeImage = remember(revision) { typing.theme.image }
@@ -249,6 +258,60 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Rule(); Toggle("Haptics", "A light tap when you press a key", haptics) { typing.haptics = it }
                         }
                         Card {
+                            Entry("Quick data · Datos rápidos", "Pinned cédula, correo, cuenta or teléfono suggestions",
+                                quickEntries.size.toString(), action = { quickOpen = !quickOpen })
+                            if (quickOpen) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (quickEntries.isEmpty()) Label("Nothing pinned yet", size = 13, muted = true)
+                                    quickEntries.forEach { item ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Label(item.label, size = 13, muted = true)
+                                                Label(item.value, size = 14, lines = 1)
+                                            }
+                                            Label("Delete", size = 13, weight = FontWeight.Medium,
+                                                mod = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
+                                                    quickModel.removeQuickData(item.value)
+                                                    typing.quickDataChangedAt = System.currentTimeMillis()
+                                                    quickEntries = quickModel.quickData()
+                                                }.padding(horizontal = 8.dp, vertical = 6.dp))
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        for (preset in listOf("Cédula", "Correo", "Cuenta", "Teléfono")) {
+                                            val selected = quickLabel == preset
+                                            Label(preset, size = 12, inverted = selected, weight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                                mod = Modifier.clip(RoundedCornerShape(8.dp))
+                                                    .background(colorResource(if (selected) R.color.ink else R.color.modifier))
+                                                    .clickable(role = Role.Button) { quickLabel = preset }
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp))
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colorResource(R.color.modifier)).padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        BasicTextField(quickLabel, { quickLabel = it.take(40) }, singleLine = true,
+                                            textStyle = TextStyle(color = colorResource(R.color.ink), fontFamily = inter, fontSize = 14.sp),
+                                            cursorBrush = SolidColor(colorResource(R.color.ink)), modifier = Modifier.width(92.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                        BasicTextField(quickValue, { quickValue = it.take(160) }, singleLine = true,
+                                            textStyle = TextStyle(color = colorResource(R.color.ink), fontFamily = inter, fontSize = 14.sp),
+                                            cursorBrush = SolidColor(colorResource(R.color.ink)), modifier = Modifier.weight(1f))
+                                    }
+                                    Label("Value", size = 11, muted = true)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        Label("Add", size = 14, inverted = true, weight = FontWeight.Medium,
+                                            mod = Modifier.clip(RoundedCornerShape(9.dp)).background(colorResource(R.color.ink))
+                                                .clickable(enabled = quickValue.isNotBlank(), role = Role.Button) {
+                                                    quickModel.putQuickData(quickLabel, quickValue)
+                                                    typing.quickDataChangedAt = System.currentTimeMillis()
+                                                    quickEntries = quickModel.quickData()
+                                                    quickValue = ""
+                                                }.padding(horizontal = 14.dp, vertical = 7.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Card {
                             if (!confirmClearLearned) {
                                 Entry(
                                     "Clear learned data",
@@ -268,7 +331,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                         Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
                                             .background(colorResource(R.color.ink))
                                             .clickable(role = Role.Button) {
-                                                LearnedModel(LearnedModel.file(context)).clear()
+                                                quickModel.clear()
                                                 typing.learnedClearedAt = System.currentTimeMillis()
                                                 confirmClearLearned = false
                                                 clearedNotice = true
@@ -367,7 +430,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Policy, Page.Licences -> {
                         val asset = if (page == Page.Policy) "privacy-policy.txt" else "licenses/credits.txt"
-                        val text = remember(asset) { context.assets.open(asset).bufferedReader().use { it.readText() } }
+                        val text by produceState("", asset) {
+                            value = withContext(Dispatchers.IO) { context.assets.open(asset).bufferedReader().use { it.readText() } }
+                        }
                         SelectionContainer { Label(text.trim(), size = 14, lines = Int.MAX_VALUE) }
                     }
                 }
@@ -382,18 +447,29 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
         lineHeight = (size + 5).sp, color = colorResource(if (inverted) R.color.page else if (muted) R.color.quiet else R.color.ink)),
         maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
+private object PreviewBitmaps {
+    private val cache = android.util.LruCache<String, android.graphics.Bitmap>(2)
+    fun get(path: String): android.graphics.Bitmap? = synchronized(cache) {
+        cache.get(path) ?: BitmapFactory.decodeFile(path)?.also { cache.put(path, it) }
+    }
+}
+
 /** The chosen theme in miniature: its background (and picture), a few keys, and one of them pressed. */
 @Composable private fun ThemePreview(settings: ThemeSettings, revision: Int, scale: Float = 1f) {
     val palette = remember(revision) { settings.palette() }
-    val picture = remember(revision) {
-        if (settings.theme == KeyboardTheme.Transparent) settings.image?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } else null
+    val imagePath = remember(revision) { if (settings.theme == KeyboardTheme.Transparent) settings.image else null }
+    val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, imagePath) {
+        val path = imagePath
+        value = if (path == null) null else withContext(Dispatchers.IO) {
+            PreviewBitmaps.get(path)?.asImageBitmap()
+        }
     }
     val background = Color(palette?.background ?: colorResource(R.color.keyboard).toArgb())
     val rest = Color(palette?.letter ?: colorResource(R.color.ink).toArgb())
     val active = Color(palette?.active ?: colorResource(R.color.ink).toArgb())
     val accent = Color(palette?.accent ?: colorResource(R.color.ink).toArgb())
     Box(Modifier.fillMaxWidth().height((116 * scale).dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
-        if (picture != null) Image(picture, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        picture?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
         Box(Modifier.matchParentSize().background(background))
         Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.SpaceEvenly,
             horizontalAlignment = Alignment.CenterHorizontally) {

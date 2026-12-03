@@ -537,11 +537,13 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     val shown = preview()
                     // The flat themes have no pop-up: the key itself lights as it goes down.
                     if (shown != null && !look.flat && ime.feedback.popups && ime.previewAllowed) feedback.present(k.face, listOf(shown))
-                    val options = holds()
-                    if (options.firstOrNull().isNullOrEmpty().not()) {
-                        pendingAccents = Runnable { if (v.isPressed) feedback.hold(k.face, options, default()) }
-                        postDelayed(pendingAccents!!, KeyboardMetrics.HOLD_MS)
+                    pendingAccents = Runnable {
+                        if (v.isPressed) {
+                            val options = holds()
+                            if (options.firstOrNull().isNullOrEmpty().not()) feedback.hold(k.face, options, default())
+                        }
                     }
+                    postDelayed(pendingAccents!!, KeyboardMetrics.HOLD_MS)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (feedback.choosing && v.isPressed) { val (x, y) = inHost(v, e); feedback.move(x, y) }
@@ -578,10 +580,12 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         return true
     }
     private fun keyAt(x: Float, y: Float): KeyCap? {
-        for (key in slides.keys + bottomSlides.keys) {
+        fun hit(key: KeyCap): Boolean {
             key.getLocationOnScreen(onScreen)
-            if (x >= onScreen[0] && x < onScreen[0] + key.width && y >= onScreen[1] && y < onScreen[1] + key.height) return key
+            return x >= onScreen[0] && x < onScreen[0] + key.width && y >= onScreen[1] && y < onScreen[1] + key.height
         }
+        for (key in slides.keys) if (hit(key)) return key
+        for (key in bottomSlides.keys) if (hit(key)) return key
         return null
     }
     /** A touch in the host's coordinates, where the pop-ups are drawn. */

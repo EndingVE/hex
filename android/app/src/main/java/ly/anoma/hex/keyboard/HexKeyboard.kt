@@ -38,7 +38,7 @@ class HexKeyboard : InputMethodService() {
     internal val layoutLanguage get() = feedback.layout ?: preferences.spoken.layout ?: Spoken.English
     // Android's personal dictionary is read off the main thread, and again whenever it changes.
     private val words = Executors.newSingleThreadExecutor { Thread(it, "Hex personal words") }
-    internal val learned by lazy { LearnedModel(LearnedModel.file(this), words).apply { loadAsync() } }
+    internal val learned by lazy { LearnedModel.shared(this) }
     private val dictionaryChanged = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = engine.personalWordsChanged()
     }
@@ -49,6 +49,7 @@ class HexKeyboard : InputMethodService() {
     private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
         if (key == TypingPreferences.LEARNED_CLEARED_AT) learned.clear()
+        if (key == TypingPreferences.QUICK_DATA_CHANGED_AT) learned.loadAsync()
         if (key in ThemeSettings.KEYS) view?.post { refreshTheme() }
     }
     internal val previewAllowed get() = !engine.secure
@@ -61,6 +62,7 @@ class HexKeyboard : InputMethodService() {
         capture = MicCapture(LocalSpeech(applicationContext),
             update = { phase, note -> view?.status(phase, note ?: idleHint()) },
             meter = { view?.setLevel(it) }, insert = ::commitSpeech)
+        words.execute { runCatching { TypingModel.asset(assets, layoutLanguage.layoutCode) } }
     }
     override fun onEvaluateFullscreenMode() = false
     override fun onCreateInputView(): View = KeyboardView(this, this).also { view = it; engine.surface = it; chrome(it.look) }
@@ -140,7 +142,7 @@ class HexKeyboard : InputMethodService() {
     override fun onFinishInput() { leaveEditor(); super.onFinishInput() }
     override fun onWindowHidden() { leaveEditor(); super.onWindowHidden() }
     override fun onDestroy() {
-        learned.flush()
+        learned.flushAsync()
         getSharedPreferences("typing", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(typingChanged)
         contentResolver.unregisterContentObserver(dictionaryChanged); words.shutdownNow()
         view?.cancelGestures(); view = null; engine.surface = null; capture.close(); super.onDestroy()

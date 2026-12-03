@@ -50,6 +50,9 @@ internal class TypingPreferences(context: Context) : TypingConfig {
     var learnedClearedAt: Long
         get() = prefs.getLong(LEARNED_CLEARED_AT, 0L)
         set(value) { prefs.edit().putLong(LEARNED_CLEARED_AT, value).apply() }
+    var quickDataChangedAt: Long
+        get() = prefs.getLong(QUICK_DATA_CHANGED_AT, 0L)
+        set(value) { prefs.edit().putLong(QUICK_DATA_CHANGED_AT, value).apply() }
     /** Settings › Keyboard › Theme: the look, its opacity level and the private copy of the picture. */
     val theme = ThemeSettings(object : SettingsStore {
         override fun get(key: String) = prefs.getString(key, null)
@@ -72,5 +75,6 @@ internal class TypingPreferences(context: Context) : TypingConfig {
         const val GLIDE_TYPING = "glideTyping"
         const val LEARN_FROM_TYPING = "learnFromTyping"
         const val LEARNED_CLEARED_AT = "learnedClearedAt"
+        const val QUICK_DATA_CHANGED_AT = "quickDataChangedAt"
     }
 }
