@@ -6,8 +6,10 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import kotlin.math.sqrt
 
 internal enum class SpeechPhase { Idle, Opening, Listening, Transcribing }
@@ -20,23 +22,33 @@ internal class MicCapture(
     private val meter: (Float) -> Unit,
     private val insert: (String) -> Unit,
 ) {
-    private class Ticket(val options: SpeechOptions) {
+    private class Ticket(val options: SpeechOptions, val generation: Long) {
         @Volatile var finish = false
         @Volatile var cancelled = false
     }
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Hex dictation") }
-    private var active: Ticket? = null
-    var phase = SpeechPhase.Idle
+    private val modelWorker = Executors.newSingleThreadExecutor { Thread(it, "Hex model") }
+    @Volatile private var closed = false
+    @Volatile var phase = SpeechPhase.Idle
         private set
+    private val modelLifecycle = CaptureModelLifecycle(recognizer, ::submitModelWork) { phase == SpeechPhase.Idle }
+    private val idleUnload = Runnable { modelLifecycle.trimMemory() }
+    private var active: Ticket? = null
 
     fun start(options: SpeechOptions) {
-        if (active != null) return
-        val ticket = Ticket(options)
+        if (closed || active != null) return
+        cancelIdleUnload()
+        val ticket = Ticket(options, modelLifecycle.start())
         active = ticket
         publish(SpeechPhase.Opening)
         worker.execute {
             try {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+                } catch (_: SecurityException) {
+                } catch (_: IllegalArgumentException) {
+                }
                 recordAndDecode(ticket)
             } catch (_: SecurityException) {
                 complete(ticket, "Allow the microphone in Hex")
@@ -55,12 +67,45 @@ internal class MicCapture(
     }
 
     fun cancel() {
-        active?.cancelled = true
+        val ticket = active
+        if (ticket != null) {
+            ticket.cancelled = true
+            modelLifecycle.cancel(ticket.generation)
+        }
         active = null
         publish(SpeechPhase.Idle)
+        if (ticket != null && !closed) scheduleIdleUnload()
     }
 
-    fun close() { cancel(); worker.shutdownNow() }
+    fun trimMemory() {
+        if (!closed) modelLifecycle.trimMemory()
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        cancel()
+        cancelIdleUnload()
+        modelLifecycle.release()
+        worker.shutdownNow()
+        modelWorker.shutdownNow()
+    }
+
+    private fun submitModelWork(work: () -> Unit) {
+        try {
+            modelWorker.execute { work() }
+        } catch (_: RejectedExecutionException) {
+        }
+    }
+
+    private fun scheduleIdleUnload() {
+        main.removeCallbacks(idleUnload)
+        main.postDelayed(idleUnload, IDLE_UNLOAD_MS)
+    }
+
+    private fun cancelIdleUnload() {
+        main.removeCallbacks(idleUnload)
+    }
 
     private fun publish(value: SpeechPhase, note: String? = null) {
         phase = value
@@ -72,6 +117,7 @@ internal class MicCapture(
             active = null
             publish(SpeechPhase.Idle, note)
             if (text != null) insert(text)
+            if (!closed) scheduleIdleUnload()
         }
     }
 
@@ -125,14 +171,25 @@ internal class MicCapture(
             return
         }
         main.post { if (active === ticket && phase != SpeechPhase.Transcribing) publish(SpeechPhase.Transcribing) }
+        val trimmed = AudioTrim.trim(pcm, count, rate)
+        if (trimmed.isEmpty()) {
+            complete(ticket, "No speech heard")
+            return
+        }
+        val decodeCount = trimmed.last - trimmed.first + 1
+        val samples = if (trimmed.first == 0) pcm else pcm.copyOfRange(trimmed.first, trimmed.last + 1)
         val options = ticket.options
-        val raw = recognizer.decode(pcm, maxOf(count, rate + rate / 10), options.spoken.code, options.translate,
-            options.vocabulary.takeIf { it.isNotEmpty() }?.joinToString(", "))
+        val raw = recognizer.decode(samples, decodeCount, options.spoken.code, options.translate,
+            options.vocabulary.takeIf { it.isNotEmpty() }?.joinToString(", "), ticket.generation)
         if (ticket.cancelled) return
         when (val text = raw?.let { SpokenText.format(it, options) }) {
             null -> complete(ticket, "Couldn’t transcribe. Try again.")
             "" -> complete(ticket, "No speech heard")
             else -> complete(ticket, text = text)
         }
+    }
+
+    companion object {
+        internal const val IDLE_UNLOAD_MS = 180_000L
     }
 }
