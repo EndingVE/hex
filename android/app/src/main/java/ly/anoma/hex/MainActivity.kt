@@ -67,7 +67,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         capture = MicCapture(LocalSpeech(applicationContext),
             update = { next, reason -> phase = next; notice = reason },
-            meter = {}, insert = { transcript = it })
+            meter = {}, insert = { transcript = it },
+            rewriter = OpenCodeGoRewriter.shared(applicationContext))
         page = prefs.getInt("page", 0).coerceIn(0, 3)
         for (name in listOf(Settings.Secure.DEFAULT_INPUT_METHOD, Settings.Secure.ENABLED_INPUT_METHODS))
             contentResolver.registerContentObserver(Settings.Secure.getUriFor(name), false, changed)
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
                 transcript = ""; capture.start(speech.options(null))
             } else askForMic()
             SpeechPhase.Opening, SpeechPhase.Listening -> capture.finish()
-            SpeechPhase.Transcribing -> Unit
+            SpeechPhase.Transcribing, SpeechPhase.Structuring -> Unit
         }
     }
     private fun go(next: Int) {

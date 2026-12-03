@@ -293,19 +293,27 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         this.hint = hint
         val wasIdle = idleRow.visibility == VISIBLE
         idle = phase == SpeechPhase.Idle
-        val processing = phase == SpeechPhase.Transcribing
+        val processing = phase == SpeechPhase.Transcribing || phase == SpeechPhase.Structuring
         if (!menuVisible) { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
         if (idle != wasIdle) showIdle(idle)
-        if (look.flat) dictation(phase) else {
+        if (look.flat) {
+            busy.text = context.getString(if (phase == SpeechPhase.Structuring) R.string.keyboard_structuring else R.string.keyboard_transcribing) + "\u2026"
+            dictation(phase)
+        } else {
             spinner.visibility = if (processing) VISIBLE else GONE
             check.visibility = if (!idle && !processing) VISIBLE else GONE
         }
         hexKey.contentDescription = context.getString(when {
             idle -> R.string.keyboard_hex
+            phase == SpeechPhase.Structuring -> R.string.keyboard_structuring
             processing -> R.string.keyboard_transcribing
             else -> R.string.keyboard_finish_dictation
         })
-        scope.contentDescription = context.getString(if (processing) R.string.keyboard_transcribing else R.string.keyboard_recording)
+        scope.contentDescription = context.getString(when {
+            phase == SpeechPhase.Structuring -> R.string.keyboard_structuring
+            processing -> R.string.keyboard_transcribing
+            else -> R.string.keyboard_recording
+        })
         if (idle || phase == SpeechPhase.Opening) scope.clear()
     }
 

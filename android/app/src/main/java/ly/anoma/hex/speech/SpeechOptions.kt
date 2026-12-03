@@ -42,9 +42,14 @@ internal enum class DictationLanguage(val code: String, val label: String, val l
 internal data class SpeechOptions(val style: Style, val spoken: DictationLanguage, val clean: Boolean, val translate: Boolean,
                                    val lowercase: Boolean = false, val endWithPeriod: Boolean = true,
                                    val formatLists: Boolean = false, val spokenPunctuation: Boolean = false,
-                                   val vocabulary: List<String> = emptyList())
+                                   val vocabulary: List<String> = emptyList(),
+                                   val aiRewrite: Boolean = false,
+                                   val aiModel: String = AiConfig.DEFAULT_MODEL,
+                                   val aiInstructions: String = "",
+                                   val allowCloudRewrite: Boolean = true)
 internal class SpeechPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
+    private val keyStore: ApiKeyStore = AndroidApiKeyStore(context.applicationContext)
     var style: Style
         get() = Style.entries.firstOrNull { it.name == prefs.getString("style", null) } ?: Style.Polished
         set(value) { prefs.edit().putString("style", value.name).apply() }
@@ -87,7 +92,50 @@ internal class SpeechPreferences(context: Context) {
     var vocabularyTerms: List<String>
         get() = prefs.getString("vocabularyTerms", null)?.split('\n').orEmpty().filter(String::isNotEmpty)
         set(value) { prefs.edit().putString("vocabularyTerms", VocabularySpelling.sanitize(value).joinToString("\n")).apply() }
-    fun options(nextEnglish: Boolean?) = SpeechOptions(style, spoken, clean,
-        translation && spoken == DictationLanguage.Spanish && (nextEnglish ?: true), lowercase, endWithPeriod, formatLists, spokenPunctuation,
-        if (customVocabulary) vocabularyTerms else emptyList())
+    var aiRewrite: Boolean
+        get() = prefs.getBoolean("aiRewrite", false)
+        set(value) { prefs.edit().putBoolean("aiRewrite", value).apply() }
+    var aiModel: String
+        get() = prefs.getString("aiModel", null)?.trim()?.takeIf { it.isNotEmpty() } ?: AiConfig.DEFAULT_MODEL
+        set(value) {
+            val clean = value.replace('\n', ' ').replace('\r', ' ').trim().ifEmpty { AiConfig.DEFAULT_MODEL }
+            prefs.edit().putString("aiModel", clean).apply()
+        }
+    var aiInstructions: String
+        get() = prefs.getString("aiInstructions", null).orEmpty()
+        set(value) { prefs.edit().putString("aiInstructions", value.trim().take(AiConfig.MAX_CUSTOM_INSTRUCTIONS)).apply() }
+    var aiCachedModels: List<String>
+        get() = prefs.getString("aiCachedModels", null)?.split('\n').orEmpty().map(String::trim).filter(String::isNotEmpty)
+        set(value) {
+            val clean = value.map(String::trim).filter(String::isNotEmpty).distinct().joinToString("\n")
+            prefs.edit().putString("aiCachedModels", clean).apply()
+        }
+    var aiKeyRevision: Long
+        get() = prefs.getLong("aiKeyRevision", 0L)
+        private set(value) { prefs.edit().putLong("aiKeyRevision", value).apply() }
+
+    fun saveApiKey(raw: String?) {
+        val trimmed = raw?.trim().orEmpty()
+        keyStore.write(trimmed.ifEmpty { null })
+        if (trimmed.isEmpty() || !keyStore.hasKey()) {
+            prefs.edit().putBoolean("aiRewrite", false).putLong("aiKeyRevision", aiKeyRevision + 1L).apply()
+        } else {
+            aiKeyRevision += 1L
+        }
+    }
+
+    fun readApiKey(): String? = keyStore.read()
+    fun hasApiKey(): Boolean = keyStore.hasKey()
+    fun apiKeyPreview(): String? = keyStore.maskedPreview()
+
+    fun options(nextEnglish: Boolean?, allowCloudRewrite: Boolean = true) = SpeechOptions(
+        style, spoken, clean,
+        translation && spoken == DictationLanguage.Spanish && (nextEnglish ?: true),
+        lowercase, endWithPeriod, formatLists, spokenPunctuation,
+        if (customVocabulary) vocabularyTerms else emptyList(),
+        aiRewrite && hasApiKey() && allowCloudRewrite,
+        aiModel,
+        aiInstructions,
+        allowCloudRewrite,
+    )
 }

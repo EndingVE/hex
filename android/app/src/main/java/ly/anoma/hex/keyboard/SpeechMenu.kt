@@ -50,6 +50,8 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
                     }
                 row(s(R.string.keyboard_menu_feedback), s(R.string.keyboard_menu_arrow)) { show(Page.Feedback) }
                 row(s(R.string.keyboard_menu_clean), onOff(prefs.clean)) { prefs.clean = !prefs.clean; home() }
+                if (prefs.hasApiKey())
+                    row(s(R.string.keyboard_menu_ai_structuring), onOff(prefs.aiRewrite)) { prefs.aiRewrite = !prefs.aiRewrite; home() }
                 row(s(R.string.keyboard_menu_translate), onOff(prefs.translation)) {
                     prefs.translation = !prefs.translation; ime.nextEnglish = null; home()
                 }

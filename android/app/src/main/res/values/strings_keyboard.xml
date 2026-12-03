@@ -6,6 +6,7 @@
     <string name="keyboard_cancel_dictation">Cancel dictation</string>
     <string name="keyboard_finish_dictation">Finish dictation</string>
     <string name="keyboard_transcribing">Transcribing</string>
+    <string name="keyboard_structuring">Structuring</string>
     <string name="keyboard_recording">Recording</string>
     <string name="keyboard_literal">“%1$s”</string>
     <string name="keyboard_keep">Keep %1$s</string>
@@ -57,6 +58,7 @@
     <string name="keyboard_paste_english">Paste in English</string>
     <string name="keyboard_paste_spoken">Paste as spoken</string>
     <string name="keyboard_menu_clean">Clean up what I say</string>
+    <string name="keyboard_menu_ai_structuring">AI structuring</string>
     <string name="keyboard_menu_translate">Translate what I say</string>
     <string name="keyboard_menu_popups">Key pop-ups</string>
     <string name="keyboard_menu_haptics">Key haptics</string>

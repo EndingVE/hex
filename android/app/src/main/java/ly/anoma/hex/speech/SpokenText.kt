@@ -18,6 +18,19 @@ internal object SpokenText {
         return FrenchSpacing.apply(finished(styled, options), language)
     }
 
+    /** Final deterministic guardrails after an AI rewrite: period rule, vocabulary spellings, lowercase, French spacing. */
+    fun finishRewritten(rewritten: String, options: SpeechOptions): String {
+        val trimmed = rewritten.trim()
+        if (trimmed.isEmpty()) return ""
+        val language = if (options.translate) "en" else options.spoken.code
+        val withPeriodRule = if (!options.endWithPeriod && options.style != Style.Verbatim) {
+            trimmed.split('\n').joinToString("\n", transform = ::droppingFinalFullStop)
+        } else {
+            trimmed
+        }
+        return FrenchSpacing.apply(finished(withPeriodRule, options), language)
+    }
+
     private fun finished(styled: String, options: SpeechOptions): String {
         val text = VocabularySpelling.apply(options.vocabulary, styled)
         return if (options.lowercase) text.lowercase(Locale.ROOT) else text

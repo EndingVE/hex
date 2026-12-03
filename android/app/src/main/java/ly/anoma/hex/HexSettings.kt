@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,9 +68,9 @@ import ly.anoma.hex.typing.TypingPreferences
 private enum class Page(val title: String) {
     Home("Hex"), Dictation("Dictation"), Keyboard("Keyboard"), Privacy("Privacy"), Experiments("Experiments"),
     Language("Dictation language"), Layout("Keyboard layout"), Styles("Style"), Theme("Theme"),
-    Policy("Privacy policy"), Licences("Open-source licences");
+    AiStructuring("AI structuring"), Policy("Privacy policy"), Licences("Open-source licences");
     val parent get() = when (this) {
-        Language, Styles -> Dictation
+        Language, Styles, AiStructuring -> Dictation
         Layout, Theme -> Keyboard
         Policy, Licences -> Privacy
         else -> Home
@@ -105,6 +106,16 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val spokenPunctuation = remember(revision) { speech.spokenPunctuation }
     val customVocabulary = remember(revision) { speech.customVocabulary }
     var vocabularyDraft by remember { mutableStateOf(speech.vocabularyTerms.joinToString("\n")) }
+    val aiRewrite = remember(revision) { speech.aiRewrite }
+    val aiModel = remember(revision) { speech.aiModel }
+    val aiCachedModels = remember(revision) { speech.aiCachedModels }
+    val hasAiKey = remember(revision) { speech.hasApiKey() }
+    val aiKeyPreview = remember(revision) { speech.apiKeyPreview() }
+    var aiKeyDraft by remember { mutableStateOf("") }
+    var aiCustomModelDraft by remember { mutableStateOf("") }
+    var aiInstructionsDraft by remember { mutableStateOf(speech.aiInstructions) }
+    var aiTesting by remember { mutableStateOf(false) }
+    var aiTestStatus by remember { mutableStateOf<String?>(null) }
     val autoCapitalize = remember(revision) { typing.autoCapitalize }
     val autocorrect = remember(revision) { typing.autocorrect }
     val swearWords = remember(revision) { typing.suggestSwearWords }
@@ -177,11 +188,12 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     Page.Home -> {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colorResource(R.color.ink))
                             .height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f).fillMaxHeight().clickable(phase != SpeechPhase.Transcribing, role = Role.Button) { dictate() },
+                            Box(Modifier.weight(1f).fillMaxHeight().clickable(phase != SpeechPhase.Transcribing && phase != SpeechPhase.Structuring, role = Role.Button) { dictate() },
                                 contentAlignment = Alignment.Center) {
                                 Label(when (phase) {
                                     SpeechPhase.Idle -> "Dictate"
                                     SpeechPhase.Transcribing -> "Transcribing…"
+                                    SpeechPhase.Structuring -> "Structuring…"
                                     else -> "Finish dictation"
                                 }, inverted = true, weight = FontWeight.SemiBold)
                             }
@@ -241,6 +253,14 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             val action = model == ModelStore.State.Available || model == ModelStore.State.Retry
                             Entry("Speech model", detail, if (action) "Download" else "",
                                 if (action) download else null)
+                        }
+                        Card {
+                            Entry(
+                                "AI structuring",
+                                if (aiRewrite && hasAiKey) "OpenCode Go · $aiModel" else "Improve message structure with OpenCode Go",
+                                if (aiRewrite && hasAiKey) "On  ›" else "›",
+                                { open(Page.AiStructuring) }
+                            )
                         }
                     }
                     Page.Keyboard -> {
@@ -357,7 +377,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Privacy -> {
                         Card {
-                            Entry("Everything stays on this device", "Voice and typed text are never uploaded")
+                            Entry(
+                                if (aiRewrite && hasAiKey) "Speech stays on this device" else "Everything stays on this device",
+                                if (aiRewrite && hasAiKey) "Audio never leaves your phone. Optional AI structuring sends only dictated text to opencode.ai." else "Voice and typed text are never uploaded"
+                            )
                             Rule(); Entry("Typing history", "Learned words and emails stay on this device only, never include passwords, and can be turned off or cleared in Keyboard settings", value = "")
                         }
                         Card {
@@ -417,6 +440,189 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             if (i != 0) Rule()
                             Entry(it.name, value = if (it == style) "✓" else "", action = { speech.style = it; open(Page.Dictation) })
                         }
+                    }
+                    Page.AiStructuring -> {
+                        val ink = colorResource(R.color.ink)
+                        val track = colorResource(R.color.modifier)
+                        Card {
+                            Toggle(
+                                "AI structuring",
+                                if (hasAiKey) "Structure finished dictations via OpenCode Go" else "Save an OpenCode Go API key below first",
+                                on = aiRewrite && hasAiKey,
+                                enabled = hasAiKey,
+                            ) { enabled ->
+                                speech.aiRewrite = enabled
+                                if (enabled) OpenCodeGoRewriter.shared(context).resetCircuit()
+                            }
+                        }
+                        Card {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column {
+                                    Label("OpenCode Go API key", weight = FontWeight.Medium)
+                                    Label(if (hasAiKey) "Saved encrypted (${aiKeyPreview ?: "••••"})" else "Stored encrypted on this device", size = 13, muted = true)
+                                }
+                                Box(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (aiKeyDraft.isEmpty()) Label(if (hasAiKey) "Enter new API key to replace" else "Paste API key…", size = 14, muted = true)
+                                    BasicTextField(
+                                        value = aiKeyDraft,
+                                        onValueChange = { aiKeyDraft = it.replace("\n", "").replace("\r", "") },
+                                        singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 15.sp),
+                                        cursorBrush = SolidColor(ink),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val canSave = aiKeyDraft.isNotBlank()
+                                    val canClear = hasAiKey || aiKeyDraft.isNotEmpty()
+                                    Box(
+                                        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(colorResource(if (canSave) R.color.ink else R.color.modifier))
+                                            .clickable(enabled = canSave, role = Role.Button) {
+                                                speech.saveApiKey(aiKeyDraft)
+                                                OpenCodeGoRewriter.shared(context).resetCircuit()
+                                                aiKeyDraft = ""
+                                                aiTestStatus = null
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) { Label("Save", size = 15, inverted = canSave, muted = !canSave, weight = FontWeight.Medium) }
+                                    Box(
+                                        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(track)
+                                            .clickable(enabled = canClear, role = Role.Button) {
+                                                speech.saveApiKey(null)
+                                                OpenCodeGoRewriter.shared(context).resetCircuit()
+                                                aiKeyDraft = ""
+                                                aiTestStatus = null
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) { Label("Clear", size = 15, muted = !canClear) }
+                                }
+                            }
+                        }
+                        Card {
+                            val models = remember(aiCachedModels, aiModel) {
+                                (AiConfig.CURATED_MODELS + aiCachedModels + listOf(aiModel)).distinct()
+                            }
+                            Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 6.dp)) {
+                                Label("Model", weight = FontWeight.Medium)
+                                Label("OpenCode Go (/chat/completions)", size = 13, muted = true)
+                            }
+                            models.forEach { candidate ->
+                                Rule()
+                                Entry(candidate, null, if (candidate == aiModel) "✓" else "") {
+                                    speech.aiModel = candidate
+                                }
+                            }
+                            Rule()
+                            Row(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(track).padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (aiCustomModelDraft.isEmpty()) Label("Custom model ID…", size = 14, muted = true)
+                                    BasicTextField(
+                                        value = aiCustomModelDraft,
+                                        onValueChange = { aiCustomModelDraft = it.replace("\n", "").replace("\r", "") },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 14.sp),
+                                        cursorBrush = SolidColor(ink),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                val canUse = aiCustomModelDraft.isNotBlank()
+                                Box(
+                                    Modifier.height(40.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(colorResource(if (canUse) R.color.ink else R.color.modifier))
+                                        .clickable(enabled = canUse, role = Role.Button) {
+                                            speech.aiModel = aiCustomModelDraft
+                                            aiCustomModelDraft = ""
+                                        }
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { Label("Use", size = 14, inverted = canUse, muted = !canUse, weight = FontWeight.Medium) }
+                            }
+                        }
+                        Card {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column {
+                                    Label("Custom instructions (optional)", weight = FontWeight.Medium)
+                                    Label("Max ${AiConfig.MAX_CUSTOM_INSTRUCTIONS} characters", size = 13, muted = true)
+                                }
+                                Box(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (aiInstructionsDraft.isEmpty()) Label("e.g. concise Spanish, direct tone", size = 14, muted = true)
+                                    BasicTextField(
+                                        value = aiInstructionsDraft,
+                                        onValueChange = { input ->
+                                            val capped = input.take(AiConfig.MAX_CUSTOM_INSTRUCTIONS)
+                                            aiInstructionsDraft = capped
+                                            speech.aiInstructions = capped
+                                        },
+                                        maxLines = 3,
+                                        textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 14.sp),
+                                        cursorBrush = SolidColor(ink),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                        Card {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val canTest = !aiTesting && (hasAiKey || aiKeyDraft.isNotBlank())
+                                Box(
+                                    Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(colorResource(if (canTest) R.color.ink else R.color.modifier))
+                                        .clickable(enabled = canTest, role = Role.Button) {
+                                            aiTesting = true
+                                            aiTestStatus = "Testing…"
+                                            val draftSnap = aiKeyDraft.trim()
+                                            val modelSnap = aiModel
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    val key = draftSnap.ifEmpty { speech.readApiKey().orEmpty() }
+                                                    OpenCodeGoRewriter.shared(context).testConnection(key, modelSnap)
+                                                }
+                                                when (result) {
+                                                    is OpenCodeGoRewriter.ConnectionTestResult.Ok -> {
+                                                        speech.aiCachedModels = result.models
+                                                        aiTestStatus = "Connected · ${result.latencyMs} ms · ${result.model}"
+                                                    }
+                                                    is OpenCodeGoRewriter.ConnectionTestResult.Failure -> {
+                                                        aiTestStatus = result.message
+                                                    }
+                                                }
+                                                aiTesting = false
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Label(
+                                        if (aiTesting) "Testing…" else "Test connection",
+                                        size = 15,
+                                        inverted = canTest,
+                                        muted = !canTest,
+                                        weight = FontWeight.Medium,
+                                    )
+                                }
+                                aiTestStatus?.let { status ->
+                                    Label(status, size = 13, muted = true, lines = 3)
+                                }
+                            }
+                        }
+                        Label(
+                            "Only dictated text is sent to opencode.ai over HTTPS when enabled. Audio, passwords, incognito fields, and Verbatim dictations stay on this device.",
+                            size = 13,
+                            muted = true,
+                            lines = 4,
+                        )
                     }
                     Page.Language, Page.Layout -> Card {
                         val layout = page == Page.Layout

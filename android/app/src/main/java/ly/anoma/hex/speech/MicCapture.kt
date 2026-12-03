@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.math.sqrt
 
-internal enum class SpeechPhase { Idle, Opening, Listening, Transcribing }
+internal enum class SpeechPhase { Idle, Opening, Listening, Transcribing, Structuring }
 
 // The IME calls start/finish/cancel on the main thread. All audio and inference live on
 // one worker. Every posted result belongs to its original ticket, including failures.
@@ -21,10 +21,12 @@ internal class MicCapture(
     private val update: (SpeechPhase, String?) -> Unit,
     private val meter: (Float) -> Unit,
     private val insert: (String) -> Unit,
+    private val rewriter: TranscriptRewriter? = null,
 ) {
     private class Ticket(val options: SpeechOptions, val generation: Long) {
         @Volatile var finish = false
         @Volatile var cancelled = false
+        val rewriteCancel = RewriteCancel()
     }
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Hex dictation") }
@@ -70,6 +72,7 @@ internal class MicCapture(
         val ticket = active
         if (ticket != null) {
             ticket.cancelled = true
+            ticket.rewriteCancel.cancel()
             modelLifecycle.cancel(ticket.generation)
         }
         active = null
@@ -185,11 +188,15 @@ internal class MicCapture(
         val raw = recognizer.decode(samples, decodeCount, options.spoken.code, options.translate,
             options.vocabulary.takeIf { it.isNotEmpty() }?.joinToString(", "), ticket.generation)
         if (ticket.cancelled) return
-        when (val text = raw?.let { SpokenText.format(it, options) }) {
-            null -> complete(ticket, "Couldn’t transcribe. Try again.")
-            "" -> complete(ticket, "No speech heard")
-            else -> complete(ticket, text = text)
+        if (raw == null) {
+            complete(ticket, "Couldn’t transcribe. Try again.")
+            return
         }
+        val text = DictationPostProcessor.process(raw, options, rewriter, ticket.rewriteCancel) {
+            main.post { if (active === ticket && !ticket.cancelled) publish(SpeechPhase.Structuring) }
+        }
+        if (ticket.cancelled) return
+        if (text.isEmpty()) complete(ticket, "No speech heard") else complete(ticket, text = text)
     }
 
     companion object {

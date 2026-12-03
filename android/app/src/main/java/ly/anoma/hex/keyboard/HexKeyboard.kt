@@ -16,6 +16,7 @@ import android.view.inputmethod.InputMethodManager
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.LocalSpeech
 import ly.anoma.hex.speech.MicCapture
+import ly.anoma.hex.speech.OpenCodeGoRewriter
 import ly.anoma.hex.speech.SpeechPhase
 import ly.anoma.hex.speech.SpeechOptions
 import ly.anoma.hex.speech.SpeechPreferences
@@ -60,7 +61,8 @@ class HexKeyboard : InputMethodService() {
         contentResolver.registerContentObserver(UserDictionary.Words.CONTENT_URI, true, dictionaryChanged)
         capture = MicCapture(LocalSpeech(applicationContext),
             update = { phase, note -> view?.status(phase, note ?: idleHint()) },
-            meter = { view?.setLevel(it) }, insert = ::commitSpeech)
+            meter = { view?.setLevel(it) }, insert = ::commitSpeech,
+            rewriter = OpenCodeGoRewriter.shared(applicationContext))
         words.execute { runCatching { TypingModel.asset(assets, layoutLanguage.layoutCode) } }
     }
     override fun onEvaluateFullscreenMode() = false
@@ -117,14 +119,14 @@ class HexKeyboard : InputMethodService() {
             return false
         }
         engine.clearForDictation()
-        dictating = preferences.options(nextEnglish).also(capture::start)
+        dictating = preferences.options(nextEnglish, allowCloudRewrite = engine.allowCloudRewrite).also(capture::start)
         nextEnglish = null
         return true
     }
     internal fun toggleSpeech() = when (capture.phase) {
         SpeechPhase.Idle -> { beginSpeech(); Unit }
         SpeechPhase.Opening, SpeechPhase.Listening -> finishSpeech()
-        SpeechPhase.Transcribing -> Unit
+        SpeechPhase.Transcribing, SpeechPhase.Structuring -> Unit
     }
     internal fun finishSpeech() {
         if (capture.phase == SpeechPhase.Listening || capture.phase == SpeechPhase.Opening) capture.finish()

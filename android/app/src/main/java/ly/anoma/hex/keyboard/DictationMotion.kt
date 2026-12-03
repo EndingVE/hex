@@ -21,7 +21,7 @@ internal class DictationFlow {
     fun phase(p: SpeechPhase) {
         when (p) {
             SpeechPhase.Opening, SpeechPhase.Listening -> enter(DictationStage.Recording)
-            SpeechPhase.Transcribing -> enter(DictationStage.Transcribing)
+            SpeechPhase.Transcribing, SpeechPhase.Structuring -> enter(DictationStage.Transcribing)
             SpeechPhase.Idle -> when (stage) {
                 DictationStage.Transcribing -> graceLeft = GRACE_MS
                 DictationStage.Recording -> enter(DictationStage.Mic)

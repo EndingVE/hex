@@ -217,4 +217,29 @@ class DictationMotionTest {
         m.phase(SpeechPhase.Transcribing); run(m, 1500f)
         for (i in 0 until m.bars.size) assertEquals(0f, m.bars.bar(i), 1e-6f)
     }
+
+    @Test fun structuringContinuesTheTranscribingSpinnerWithoutResetting() {
+        val m = DictationMotion()
+        var prev = floatArrayOf(m.mic, m.arc, m.check, m.wave)
+        var worst = 0f
+        fun frame(level: Float = 0f) {
+            if (level > 0f) m.level(level)
+            m.advance(16.667f)
+            val now = floatArrayOf(m.mic, m.arc, m.check, m.wave)
+            for (i in now.indices) worst = maxOf(worst, Math.abs(now[i] - prev[i]))
+            prev = now
+        }
+        m.phase(SpeechPhase.Listening); repeat(60) { frame(0.4f) }
+        m.phase(SpeechPhase.Transcribing); repeat(30) { frame() }
+        val spinBefore = m.spin
+        m.phase(SpeechPhase.Structuring)
+        assertEquals(DictationStage.Transcribing, m.stage)
+        repeat(30) { frame() }
+        assertTrue(m.spin != spinBefore)
+        m.phase(SpeechPhase.Idle); m.done(); repeat(20) { frame() }
+        assertEquals(1f, m.check, 0.02f)
+        repeat(75) { frame() }
+        assertEquals(1f, m.mic, 0.02f)
+        assertTrue("largest single-frame change $worst", worst < 0.2f)
+    }
 }

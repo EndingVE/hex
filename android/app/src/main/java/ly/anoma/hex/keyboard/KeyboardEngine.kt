@@ -84,6 +84,7 @@ internal class KeyboardEngine(
         private set
     private val canLearn get() = !secure && !noPersonalizedLearning && feedback.learnFromTyping
     private val canLearnPersonal get() = canLearn && !LearnedModel.isSensitiveEditor(editor)
+    val allowCloudRewrite get() = !secure && !noPersonalizedLearning
     val flowAllowed get() = ordinaryField && !symbols && pad == null && feedback.glideTyping && !secure
 
     fun startInput(attribute: EditorInfo) {

@@ -21,6 +21,8 @@ Welcome explains that the internet is used only to fetch the 190 MB speech model
 
 **Translate what I say** is also off by default. With Español and translation enabled, **Next dictation** offers **Paste in English** or **Paste as spoken**. The choice is captured when recording begins; after a one-off spoken-language insertion, the next dictation returns to English. Translation is multilingual Whisper’s native speech-to-English task, not a second text model or online SDK. The tested Spanish WAV inserted both “El café todavía está caliente.” and “The coffee is still hot.” offline.
 
+**AI structuring (OpenCode Go)** is off by default under **Dictation › AI structuring** (and toggleable from **Hex menu** once a key is saved). After local Whisper decoding, when enabled with your own OpenCode Go API key (stored encrypted via `AndroidKeyStore` AES-256-GCM), `OpenCodeGoRewriter` sends only the transcript text over HTTPS to `https://opencode.ai/zen/go/v1/chat/completions` to structure punctuation, lists and phrasing according to the active style. Short utterances (`<= 3` words), `Verbatim`, password fields and incognito fields (`IME_FLAG_NO_PERSONALIZED_LEARNING`) bypass the API, and any timeout, rate limit (`429`), invalid key or sanity-check mismatch silently falls back to local `SpokenText.format`.
+
 ## Typing assistance
 
 All four layouts have a bundled, memory-mapped **HXTM v3** word and word-pair model. English and Spanish keep the original iOS Google Books files. German uses Google Books; Bokmål uses the National Library of Norway’s book counts filtered by Norsk ordbank. Start typing to see ranked suggestions; tap one to insert it. A space brings up next-word predictions. Passwords, addresses and editors that disable suggestions use literal typing.
